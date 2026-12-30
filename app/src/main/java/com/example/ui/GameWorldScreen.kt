@@ -1,0 +1,494 @@
+package com.example.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.RotateLeft
+import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.ZoomOut
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.PlayerProfile
+import com.example.data.model.computeSimMood
+import com.example.ui.gl.SimsGLSurfaceView
+import com.example.ui.gl.WorldRenderSnapshot
+import com.example.ui.hud.SimsBottomControlBar
+import com.example.ui.hud.SimsDrawerPanel
+import com.example.ui.panels.BuildBuyDock
+import com.example.ui.panels.OfflineWelcomeDialog
+import com.example.ui.panels.PublishingSheet
+import com.example.ui.panels.ShowcaseSheet
+import com.example.ui.panels.SimsPieActionCard
+import com.example.ui.panels.SocialSheet
+import com.example.ui.panels.WritingDeskOverlay
+import com.example.ui.theme.BrassGold
+import com.example.ui.theme.InkNavy
+import com.example.ui.theme.InkNavyDeep
+import com.example.ui.theme.ParchmentBorder
+import com.example.ui.theme.ParchmentLight
+import com.example.ui.theme.Terracotta
+import com.example.ui.world.parseHexColor
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+@Composable
+fun GameWorldScreen(
+    viewModel: GameViewModel,
+    profile: PlayerProfile,
+    onSignOut: () -> Unit
+) {
+    val playerX by viewModel.playerX.collectAsStateWithLifecycle()
+    val playerZ by viewModel.playerZ.collectAsStateWithLifecycle()
+    val playerFacing by viewModel.playerFacing.collectAsStateWithLifecycle()
+    val walkPhase by viewModel.walkPhase.collectAsStateWithLifecycle()
+    val isMoving by viewModel.isMoving.collectAsStateWithLifecycle()
+    val isSprinting by viewModel.isSprinting.collectAsStateWithLifecycle()
+    val isSeated by viewModel.isSeated.collectAsStateWithLifecycle()
+    val isSleeping by viewModel.isSleeping.collectAsStateWithLifecycle()
+    val activeActionLabel by viewModel.activeActionLabel.collectAsStateWithLifecycle()
+
+    val cameraMode by viewModel.cameraMode.collectAsStateWithLifecycle()
+    val cameraYaw by viewModel.cameraYaw.collectAsStateWithLifecycle()
+    val cameraPitchOffset by viewModel.cameraPitchOffset.collectAsStateWithLifecycle()
+    val cameraZoom by viewModel.cameraZoom.collectAsStateWithLifecycle()
+    val wallVisibility by viewModel.wallVisibility.collectAsStateWithLifecycle()
+
+    val worldTime by viewModel.worldTime.collectAsStateWithLifecycle()
+    val simDay by viewModel.simDay.collectAsStateWithLifecycle()
+    val simMinuteOfDay by viewModel.simMinuteOfDay.collectAsStateWithLifecycle()
+    val timeMood by viewModel.timeMood.collectAsStateWithLifecycle()
+    val simSpeed by viewModel.simSpeed.collectAsStateWithLifecycle()
+
+    val homeFurniture by viewModel.homeFurniture.collectAsStateWithLifecycle()
+    val homeWalls by viewModel.homeWalls.collectAsStateWithLifecycle()
+    val simNpcs by viewModel.liveNpcs.collectAsStateWithLifecycle()
+    val inventory by viewModel.inventoryItems.collectAsStateWithLifecycle()
+
+    val activeDrawer by viewModel.activeDrawer.collectAsStateWithLifecycle()
+    val isBuildMode by viewModel.isBuildMode.collectAsStateWithLifecycle()
+    val buildTool by viewModel.buildTool.collectAsStateWithLifecycle()
+    val selectedBuildKind by viewModel.selectedBuildKind.collectAsStateWithLifecycle()
+    val selectedRoomPreset by viewModel.selectedRoomPreset.collectAsStateWithLifecycle()
+    val buildRotation by viewModel.buildRotation.collectAsStateWithLifecycle()
+    val selectedFurnitureId by viewModel.selectedFurnitureId.collectAsStateWithLifecycle()
+    val movingFurnitureId by viewModel.movingFurnitureId.collectAsStateWithLifecycle()
+
+    val worldTapTarget by viewModel.worldTapTarget.collectAsStateWithLifecycle()
+    val activePanel by viewModel.activePanel.collectAsStateWithLifecycle()
+    val manuscripts by viewModel.manuscripts.collectAsStateWithLifecycle()
+    val onlinePlayers by viewModel.onlinePlayers.collectAsStateWithLifecycle()
+    val chatMessages by viewModel.chatMessages.collectAsStateWithLifecycle()
+    val socialEvents by viewModel.socialEvents.collectAsStateWithLifecycle()
+    val showcaseBooks by viewModel.showcaseBooks.collectAsStateWithLifecycle()
+    val activeDeskVenue by viewModel.activeDeskVenue.collectAsStateWithLifecycle()
+    val activeManuscript by viewModel.activeManuscript.collectAsStateWithLifecycle()
+    val offlineSummary by viewModel.offlineSummary.collectAsStateWithLifecycle()
+    val toast by viewModel.toast.collectAsStateWithLifecycle()
+
+    val simMood = remember(profile, activeActionLabel) { computeSimMood(profile, activeActionLabel) }
+    val selectedFurniture = remember(homeFurniture, selectedFurnitureId) {
+        homeFurniture.firstOrNull { it.id == selectedFurnitureId }
+    }
+
+    val renderSnapshot = WorldRenderSnapshot(
+        profile = profile,
+        playerX = playerX,
+        playerZ = playerZ,
+        playerFacing = playerFacing,
+        walkPhase = walkPhase,
+        isMoving = isMoving,
+        isRunning = isSprinting,
+        isSeated = isSeated,
+        isSleeping = isSleeping,
+        simMood = simMood,
+        simNpcs = simNpcs,
+        walls = homeWalls,
+        furniture = homeFurniture,
+        vehicles = viewModel.vehicles,
+        cameraMode = cameraMode,
+        cameraYaw = cameraYaw,
+        cameraPitchOffset = cameraPitchOffset,
+        cameraZoom = cameraZoom,
+        wallVisibility = wallVisibility,
+        isBuildMode = isBuildMode,
+        selectedFurnitureId = selectedFurnitureId,
+        timeMood = timeMood,
+        timeSec = worldTime
+    )
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // True OpenGL ES 2.0 3D World Engine with 360° camera orbit, pinch zoom, and 3D raycasting
+        SimsGLSurfaceView(
+            snapshot = renderSnapshot,
+            onOrbitDrag = viewModel::onOrbitDrag,
+            onPinchZoom = viewModel::onPinchZoom,
+            onRayPick = viewModel::onRayPick,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // Minimal Top-Bar Controls leaving 80%+ of screen open for the 3D scene
+        if (activePanel == ActivePanel.NONE) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Top-Left: Sprint toggle (live) or Home info (build)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!isBuildMode) {
+                        Surface(
+                            onClick = viewModel::toggleSprint,
+                            shape = RoundedCornerShape(50),
+                            color = if (isSprinting) Terracotta else InkNavyDeep.copy(alpha = 0.78f),
+                            border = BorderStroke(1.dp, if (isSprinting) BrassGold else ParchmentBorder.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("sprint_toggle_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.DirectionsRun, contentDescription = "Koş", tint = ParchmentLight, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(if (isSprinting) "Koşuyor" else "Yürü / Koş", style = MaterialTheme.typography.labelMedium, color = ParchmentLight)
+                            }
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = InkNavyDeep.copy(alpha = 0.86f),
+                            border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.6f)),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Row(modifier = Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Home, contentDescription = null, tint = BrassGold, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Ev İnşası · 360° Döndür", style = MaterialTheme.typography.labelMedium, color = ParchmentLight)
+                            }
+                        }
+                    }
+                }
+
+                // Top-Right: Wall Cutaway + Camera Orbit/Zoom + Sign-out
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        onClick = viewModel::cycleWallVisibility,
+                        shape = RoundedCornerShape(50),
+                        color = InkNavyDeep.copy(alpha = 0.78f),
+                        border = BorderStroke(1.dp, ParchmentBorder.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("wall_visibility_button")
+                    ) {
+                        Row(modifier = Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Layers, contentDescription = "Duvar görünümü", tint = BrassGold, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(wallVisibility.label, style = MaterialTheme.typography.labelSmall, color = ParchmentLight)
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = InkNavyDeep.copy(alpha = 0.78f),
+                        border = BorderStroke(1.dp, ParchmentBorder.copy(alpha = 0.3f))
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { viewModel.rotateCamera(-0.42f) }) {
+                                Icon(Icons.Rounded.RotateLeft, contentDescription = "Sola döndür", tint = ParchmentLight, modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(onClick = { viewModel.rotateCamera(0.42f) }) {
+                                Icon(Icons.Rounded.RotateRight, contentDescription = "Sağa döndür", tint = ParchmentLight, modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(onClick = { viewModel.adjustZoom(0.22f) }) {
+                                Icon(Icons.Rounded.ZoomIn, contentDescription = "Yakınlaş", tint = ParchmentLight, modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(onClick = { viewModel.adjustZoom(-0.22f) }) {
+                                Icon(Icons.Rounded.ZoomOut, contentDescription = "Uzaklaş", tint = ParchmentLight, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = InkNavyDeep.copy(alpha = 0.78f),
+                        border = BorderStroke(1.dp, ParchmentBorder.copy(alpha = 0.35f))
+                    ) {
+                        IconButton(onClick = onSignOut, modifier = Modifier.testTag("sign_out_button")) {
+                            Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "Çıkış", tint = ParchmentLight, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Sims 4 Bottom HUD + Slide-up Drawers + Build/Buy Mode
+        if (activePanel == ActivePanel.NONE) {
+            if (isBuildMode) {
+                BuildBuyDock(
+                    profile = profile,
+                    placedFurniture = homeFurniture,
+                    buildTool = buildTool,
+                    selectedKind = selectedBuildKind,
+                    selectedRoomPreset = selectedRoomPreset,
+                    buildRotation = buildRotation,
+                    selectedItem = selectedFurniture,
+                    isMovingSelected = movingFurnitureId != null && movingFurnitureId == selectedFurnitureId,
+                    onSelectTool = viewModel::selectBuildTool,
+                    onSelectKind = viewModel::selectBuildKind,
+                    onSelectRoomPreset = viewModel::selectRoomPreset,
+                    onRotateBuild = viewModel::rotateBuild,
+                    onStartMoveSelected = viewModel::startMovingSelectedFurniture,
+                    onRotateSelectedItem = viewModel::rotateSelectedItem,
+                    onStoreSelectedItem = viewModel::storeFurnitureToInventory,
+                    onSellSelectedItem = viewModel::sellSelectedItem,
+                    onClearSelectedItem = viewModel::clearSelectedFurniture,
+                    onApplyFloor = viewModel::applyHomeFloor,
+                    onApplyWall = viewModel::applyHomeWall,
+                    onExitBuildMode = viewModel::exitBuildMode,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (activeDrawer == HudDrawerTab.NONE) {
+                        Box(
+                            modifier = Modifier
+                                .padding(start = 14.dp, bottom = 2.dp)
+                        ) {
+                            VirtualJoystick(onMove = viewModel::setJoystick)
+                        }
+                    } else {
+                        SimsDrawerPanel(
+                            tab = activeDrawer,
+                            profile = profile,
+                            simMood = simMood,
+                            simNpcs = simNpcs,
+                            inventory = inventory,
+                            onClose = viewModel::closeDrawer,
+                            onGoHome = viewModel::goHome,
+                            onSelectCareer = viewModel::selectCareer,
+                            onGoToWork = viewModel::goToWork,
+                            onSelectSimForPie = { sim ->
+                                viewModel.onRayPick(com.example.ui.gl.RayPickResult.PickedSim(sim))
+                            },
+                            onHaveChild = { sim ->
+                                viewModel.interactWithNpc(sim, SimInteraction.HAVE_CHILD)
+                            },
+                            onUseInventoryItem = viewModel::useInventoryItem
+                        )
+                    }
+
+                    SimsBottomControlBar(
+                        profile = profile,
+                        simMood = simMood,
+                        simDay = simDay,
+                        simMinuteOfDay = simMinuteOfDay,
+                        simSpeed = simSpeed,
+                        cameraMode = cameraMode,
+                        activeActionLabel = activeActionLabel,
+                        activeDrawer = activeDrawer,
+                        onToggleDrawer = viewModel::toggleDrawer,
+                        onCycleSpeed = viewModel::cycleSimSpeed,
+                        onCycleCameraMode = viewModel::cycleCameraMode
+                    )
+                }
+            }
+
+            // World Ray-Picked Pie Action Card
+            worldTapTarget?.let { target ->
+                SimsPieActionCard(
+                    target = target,
+                    profile = profile,
+                    onDismiss = viewModel::dismissTapTarget,
+                    onUseFurniture = viewModel::useFurniture,
+                    onEditFurnitureInBuild = { item -> viewModel.enterBuildMode(item.id) },
+                    onStoreFurniture = viewModel::storeFurnitureToInventory,
+                    onSimInteraction = viewModel::interactWithNpc,
+                    onVenueInteract = viewModel::walkToVenueAndUse,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 20.dp)
+                )
+            }
+        }
+
+        // Toast notification
+        AnimatedVisibility(
+            visible = toast != null && activePanel == ActivePanel.NONE,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = 66.dp, start = 20.dp, end = 20.dp)
+        ) {
+            toast?.let { t ->
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = parseHexColor(t.accentHex, InkNavy).copy(alpha = 0.94f),
+                    shadowElevation = 6.dp
+                ) {
+                    Text(
+                        text = t.text,
+                        color = ParchmentLight,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp)
+                    )
+                }
+            }
+        }
+
+        // Optional Deep Overlay Panels (Writing Desk, Publishing, Social, Showcase, Jeweler)
+        when (activePanel) {
+            ActivePanel.WRITING_DESK -> {
+                activeManuscript?.let { ms ->
+                    WritingDeskOverlay(
+                        venue = activeDeskVenue,
+                        manuscript = ms,
+                        backgroundBonus = viewModel.backgroundQualityBonus(profile.background),
+                        onTypingPulse = { },
+                        onSaveText = viewModel::saveManuscriptText,
+                        onStandUp = viewModel::standUpFromDesk
+                    )
+                }
+            }
+            ActivePanel.PUBLISHING -> {
+                PublishingSheet(
+                    money = profile.money,
+                    manuscripts = manuscripts,
+                    initialTab = 0,
+                    onClose = viewModel::closePanel,
+                    onCreateDraft = viewModel::createNewDraft,
+                    onOpenWritingDesk = { ms -> viewModel.openWritingDesk(activeDeskVenue, ms) },
+                    onSubmitToPublisher = viewModel::submitToPublisher,
+                    onStartSelfPublish = viewModel::startSelfPublish,
+                    onAdvanceStage = viewModel::advanceManuscriptStage,
+                    onSignAuthor = viewModel::signAuthor
+                )
+            }
+            ActivePanel.SOCIAL -> {
+                SocialSheet(
+                    profile = profile,
+                    onlinePlayers = onlinePlayers,
+                    chatMessages = chatMessages,
+                    socialEvents = socialEvents,
+                    onClose = viewModel::closePanel,
+                    onSendChat = viewModel::sendChat,
+                    onSendFriendRequest = viewModel::sendFriendRequest,
+                    onBuyCoffee = viewModel::buyCoffeeFor,
+                    onSendMarriageProposal = viewModel::sendMarriageProposal,
+                    onRespondEvent = viewModel::respondToSocialEvent
+                )
+            }
+            ActivePanel.SHOWCASE -> {
+                ShowcaseSheet(books = showcaseBooks, onClose = viewModel::closePanel)
+            }
+            ActivePanel.JEWELER -> Unit
+            ActivePanel.NONE -> Unit
+        }
+
+        offlineSummary?.let { summary ->
+            OfflineWelcomeDialog(summary = summary, onDismiss = viewModel::dismissOfflineSummary)
+        }
+    }
+}
+
+@Composable
+private fun VirtualJoystick(
+    onMove: (Float, Float) -> Unit
+) {
+    var knob by remember { mutableStateOf(Offset.Zero) }
+    val maxRadius = with(LocalDensity.current) { 28.dp.toPx() }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(96.dp)
+            .clip(CircleShape)
+            .background(InkNavyDeep.copy(alpha = 0.56f))
+            .border(1.5.dp, BrassGold.copy(alpha = 0.6f), CircleShape)
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragEnd = {
+                        knob = Offset.Zero
+                        onMove(0f, 0f)
+                    },
+                    onDragCancel = {
+                        knob = Offset.Zero
+                        onMove(0f, 0f)
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        val next = knob + dragAmount
+                        val len = hypot(next.x, next.y)
+                        knob = if (len > maxRadius) next * (maxRadius / len) else next
+                        onMove(knob.x / maxRadius, knob.y / maxRadius)
+                    }
+                )
+            }
+    ) {
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(knob.x.roundToInt(), knob.y.roundToInt()) }
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(ParchmentLight.copy(alpha = 0.94f))
+                .border(2.dp, Terracotta, CircleShape)
+        )
+    }
+}

@@ -1,0 +1,1733 @@
+package com.example.ui
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.local.LocalInkDreamsRepository
+import com.example.data.model.CameraMode
+import com.example.data.model.ChatMessage
+import com.example.data.model.DistrictVenue
+import com.example.data.model.FurnitureKind
+import com.example.data.model.GameToast
+import com.example.data.model.HOME_GRID_COLS
+import com.example.data.model.HOME_GRID_ROWS
+import com.example.data.model.HOME_LOT_CENTER_X
+import com.example.data.model.HOME_LOT_CENTER_Z
+import com.example.data.model.HomeFloorStyle
+import com.example.data.model.HomeWallSegment
+import com.example.data.model.HomeWallStyle
+import com.example.data.model.InventoryCategory
+import com.example.data.model.InventoryItem
+import com.example.data.model.LiteraryBackground
+import com.example.data.model.Manuscript
+import com.example.data.model.OfflineSummary
+import com.example.data.model.PlacedFurniture
+import com.example.data.model.PlayerPresence
+import com.example.data.model.PlayerProfile
+import com.example.data.model.PublisherHouse
+import com.example.data.model.PublisherMode
+import com.example.data.model.PublishingStage
+import com.example.data.model.RingOption
+import com.example.data.model.RoomPreset
+import com.example.data.model.RoutineActivity
+import com.example.data.model.ShowcaseBook
+import com.example.data.model.SignableAuthor
+import com.example.data.model.SimAspiration
+import com.example.data.model.SimCareer
+import com.example.data.model.SimNpcState
+import com.example.data.model.SimRole
+import com.example.data.model.SimSpeed
+import com.example.data.model.SimTrait
+import com.example.data.model.SocialEvent
+import com.example.data.model.TimeMood
+import com.example.data.model.VehicleKind
+import com.example.data.model.VehicleState
+import com.example.data.model.FRONT_DOOR_X
+import com.example.data.model.FRONT_PORCH_X
+import com.example.data.model.FRONT_PORCH_Z
+import com.example.data.model.FRONT_SIDEWALK_Z
+import com.example.data.model.VenueId
+import com.example.data.model.WallKind
+import com.example.data.model.WallOrientation
+import com.example.data.model.WallVisibilityMode
+import com.example.data.model.WorldTapTarget
+import com.example.data.model.doesLineCrossBox
+import com.example.data.model.homeGridToWorld
+import com.example.data.model.isInsideHouse
+import com.example.data.model.resolveWallCollision
+import com.example.ui.gl.RayPickResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.random.Random
+
+sealed interface ProfileUiState {
+    data object Loading : ProfileUiState
+    data object NeedsCharacterCreation : ProfileUiState
+    data class Ready(val profile: PlayerProfile) : ProfileUiState
+    data class Error(val message: String) : ProfileUiState
+}
+
+enum class ActivePanel {
+    NONE, WRITING_DESK, PUBLISHING, SOCIAL, SHOWCASE, JEWELER
+}
+
+enum class HudDrawerTab(val label: String) {
+    NONE(""),
+    NEEDS("İhtiyaçlar"),
+    CAREER("Kariyer"),
+    RELATIONS("İlişkiler"),
+    INVENTORY("Envanter"),
+    BUILD("İnşa & Al")
+}
+
+enum class BuildTool(val label: String) {
+    FURNITURE("Mobilya"),
+    WALL_SOLID("Duvar"),
+    WALL_DOOR("Kapı"),
+    WALL_WINDOW("Pencere"),
+    ROOM_PRESET("Hazır Oda"),
+    BULLDOZE("Kaldır")
+}
+
+enum class SimInteraction(val label: String) {
+    GREET("Selam Ver"),
+    CHAT("Sohbet Et"),
+    JOKE("Şaka Yap"),
+    COMPLIMENT("İltifat Et"),
+    FLIRT("Flört Et"),
+    KISS("Öp"),
+    MARRY("Evlen ♥"),
+    HAVE_CHILD("Çocuk Sahibi Ol")
+}
+
+class GameViewModel(
+    private val repository: LocalInkDreamsRepository,
+    val currentUserId: String
+) : ViewModel() {
+
+    val profileState: StateFlow<ProfileUiState> = repository.observeProfile(currentUserId)
+        .map<PlayerProfile?, ProfileUiState> { profile ->
+            if (profile == null) ProfileUiState.NeedsCharacterCreation
+            else ProfileUiState.Ready(profile)
+        }
+        .catch { error ->
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Profile flow error", error)
+            emit(ProfileUiState.Error(error.message ?: "Profil yüklenemedi."))
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), ProfileUiState.Loading)
+
+    val homeFurniture: StateFlow<List<PlacedFurniture>> = repository.observeHomeFurniture(currentUserId)
+        .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val homeWalls: StateFlow<List<HomeWallSegment>> = repository.observeHomeWalls(currentUserId)
+        .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val simRelationships: StateFlow<List<SimNpcState>> = repository.observeSimRelationships(currentUserId)
+        .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val inventoryItems: StateFlow<List<InventoryItem>> = repository.observeInventory(currentUserId)
+        .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val manuscripts: StateFlow<List<Manuscript>> = repository.observeManuscripts(currentUserId)
+        .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val onlinePlayers: StateFlow<List<PlayerPresence>> = repository.observeOnlinePresence()
+        .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val chatMessages: StateFlow<List<ChatMessage>> = repository.observeChatMessages()
+        .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val socialEvents: StateFlow<List<SocialEvent>> = repository.observeSocialEvents(currentUserId)
+        .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val showcaseBooks: StateFlow<List<ShowcaseBook>> = repository.observeShowcaseBooks()
+        .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    private val _isCreatingCharacter = MutableStateFlow(false)
+    val isCreatingCharacter = _isCreatingCharacter.asStateFlow()
+
+    private val _creatorError = MutableStateFlow<String?>(null)
+    val creatorError = _creatorError.asStateFlow()
+
+    // Live 3D Player Transform & Pose
+    private val _playerX = MutableStateFlow(0f)
+    val playerX = _playerX.asStateFlow()
+
+    private val _playerZ = MutableStateFlow(5.5f)
+    val playerZ = _playerZ.asStateFlow()
+
+    private val _playerFacing = MutableStateFlow(0f)
+    val playerFacing = _playerFacing.asStateFlow()
+
+    private val _walkPhase = MutableStateFlow(0f)
+    val walkPhase = _walkPhase.asStateFlow()
+
+    private val _isMoving = MutableStateFlow(false)
+    val isMoving = _isMoving.asStateFlow()
+
+    private val _isSprinting = MutableStateFlow(false)
+    val isSprinting = _isSprinting.asStateFlow()
+
+    private val _isSeated = MutableStateFlow(false)
+    val isSeated = _isSeated.asStateFlow()
+
+    private val _isSleeping = MutableStateFlow(false)
+    val isSleeping = _isSleeping.asStateFlow()
+
+    private val _activeActionLabel = MutableStateFlow<String?>(null)
+    val activeActionLabel = _activeActionLabel.asStateFlow()
+
+    // 3D Camera (Isometric / TPS / CloseUp + 360° Yaw + Pitch + Zoom)
+    private val _cameraMode = MutableStateFlow(CameraMode.ISOMETRIC)
+    val cameraMode = _cameraMode.asStateFlow()
+
+    private val _cameraYaw = MutableStateFlow(0.45f)
+    val cameraYaw = _cameraYaw.asStateFlow()
+
+    private val _cameraPitchOffset = MutableStateFlow(0f)
+    val cameraPitchOffset = _cameraPitchOffset.asStateFlow()
+
+    private val _cameraZoom = MutableStateFlow(1.0f)
+    val cameraZoom = _cameraZoom.asStateFlow()
+
+    private val _wallVisibility = MutableStateFlow(WallVisibilityMode.CUTAWAY)
+    val wallVisibility = _wallVisibility.asStateFlow()
+
+    // Sim Clock & World Time
+    private val _worldTime = MutableStateFlow(0f)
+    val worldTime = _worldTime.asStateFlow()
+
+    private val _simDay = MutableStateFlow(1)
+    val simDay = _simDay.asStateFlow()
+
+    private val _simMinuteOfDay = MutableStateFlow(9 * 60 + 30)
+    val simMinuteOfDay = _simMinuteOfDay.asStateFlow()
+
+    private val _timeMood = MutableStateFlow(TimeMood.MORNING)
+    val timeMood = _timeMood.asStateFlow()
+
+    private val _simSpeed = MutableStateFlow(SimSpeed.NORMAL)
+    val simSpeed = _simSpeed.asStateFlow()
+
+    // Autonomous Live NPC Positions (cloned and animated smoothly each frame)
+    private val _liveNpcs = MutableStateFlow<List<SimNpcState>>(emptyList())
+    val liveNpcs = _liveNpcs.asStateFlow()
+
+    // Sims 4 Bottom HUD Drawer & Build Mode States
+    private val _activeDrawer = MutableStateFlow(HudDrawerTab.NONE)
+    val activeDrawer = _activeDrawer.asStateFlow()
+
+    private val _isBuildMode = MutableStateFlow(false)
+    val isBuildMode = _isBuildMode.asStateFlow()
+
+    private val _buildTool = MutableStateFlow(BuildTool.FURNITURE)
+    val buildTool = _buildTool.asStateFlow()
+
+    private val _selectedBuildKind = MutableStateFlow(FurnitureKind.SOFA)
+    val selectedBuildKind = _selectedBuildKind.asStateFlow()
+
+    private val _selectedRoomPreset = MutableStateFlow(RoomPreset.BEDROOM)
+    val selectedRoomPreset = _selectedRoomPreset.asStateFlow()
+
+    private val _buildRotation = MutableStateFlow(0)
+    val buildRotation = _buildRotation.asStateFlow()
+
+    private val _selectedFurnitureId = MutableStateFlow<String?>(null)
+    val selectedFurnitureId = _selectedFurnitureId.asStateFlow()
+
+    private val _movingFurnitureId = MutableStateFlow<String?>(null)
+    val movingFurnitureId = _movingFurnitureId.asStateFlow()
+
+    private val _pendingInventoryPlace = MutableStateFlow<InventoryItem?>(null)
+    val pendingInventoryPlace = _pendingInventoryPlace.asStateFlow()
+
+    // Interactive World Popups & Panels
+    private val _worldTapTarget = MutableStateFlow<WorldTapTarget?>(null)
+    val worldTapTarget = _worldTapTarget.asStateFlow()
+
+    private val _activePanel = MutableStateFlow(ActivePanel.NONE)
+    val activePanel = _activePanel.asStateFlow()
+
+    private val _activeDeskVenue = MutableStateFlow(VenueId.STUDIO)
+    val activeDeskVenue = _activeDeskVenue.asStateFlow()
+
+    private val _activeManuscript = MutableStateFlow<Manuscript?>(null)
+    val activeManuscript = _activeManuscript.asStateFlow()
+
+    private val _offlineSummary = MutableStateFlow<OfflineSummary?>(null)
+    val offlineSummary = _offlineSummary.asStateFlow()
+
+    private val _toast = MutableStateFlow<GameToast?>(null)
+    val toast = _toast.asStateFlow()
+
+    val vehicles = listOf(
+        VehicleState(1, VehicleKind.TAXI, -24f, 11.4f, -45f, 45f, 1f, 8.2f, "#F2BE22"),
+        VehicleState(2, VehicleKind.CAR, 8f, 11.4f, -45f, 45f, 1f, 9.6f, "#F4F5F7"),
+        VehicleState(3, VehicleKind.CAR, 28f, 9.8f, -45f, 45f, -1f, 8.8f, "#C83E3B"),
+        VehicleState(4, VehicleKind.TAXI, -12f, 9.8f, -45f, 45f, -1f, 9.2f, "#F2BE22"),
+        VehicleState(5, VehicleKind.CAR, -10.0f, -14f, -24f, 20f, 1f, 7.6f, "#2F6E7E", axisZ = true),
+        VehicleState(6, VehicleKind.CAR, 11.0f, 12f, -24f, 20f, -1f, 8.4f, "#EAECEF", axisZ = true),
+        VehicleState(7, VehicleKind.FERRY, -16f, 34f, -52f, 52f, 1f, 3.2f, "#FAF6EE")
+    )
+
+    private var joystickX = 0f
+    private var joystickY = 0f
+    private var walkTarget: Pair<Float, Float>? = null
+    private var pendingSubWaypoint: Pair<Float, Float>? = null
+    private var pendingFurnitureUse: PlacedFurniture? = null
+    private var pendingSimInteract: Pair<SimNpcState, SimInteraction>? = null
+    private var pendingVenueInteract: DistrictVenue? = null
+    private var lastPositionSynced = false
+    private var lastNeedsDecayMs = System.currentTimeMillis()
+    private var lastWorkTickMs = System.currentTimeMillis()
+    private var lastClockTickMs = System.currentTimeMillis()
+    private var actionResetMs = 0L
+
+    init {
+        viewModelScope.launch {
+            repository.ensureWorldSeeded()
+            repository.ensureStarterHomeSeeded(currentUserId)
+            repository.ensureSimRelationshipsSeeded(currentUserId)
+        }
+        viewModelScope.launch {
+            simRelationships.collect { dbNpcs ->
+                val currentById = _liveNpcs.value.associateBy { it.npcId }
+                _liveNpcs.value = dbNpcs.map { db ->
+                    val existing = currentById[db.npcId]
+                    if (existing != null) {
+                        db.copy(posX = existing.posX, posZ = existing.posZ, facing = existing.facing)
+                    } else db
+                }
+            }
+        }
+        observeInitialProfileLoad()
+        startWorldLoop()
+    }
+
+    private fun observeInitialProfileLoad() {
+        viewModelScope.launch {
+            profileState.collect { state ->
+                if (state is ProfileUiState.Ready && !lastPositionSynced) {
+                    _playerX.value = state.profile.posX.toFloat()
+                    _playerZ.value = state.profile.posZ.toFloat()
+                    _playerFacing.value = state.profile.facing.toFloat()
+                    lastPositionSynced = true
+                }
+            }
+        }
+    }
+
+    private fun startWorldLoop() {
+        viewModelScope.launch {
+            var lastFrameMs = System.currentTimeMillis()
+            while (true) {
+                val now = System.currentTimeMillis()
+                val rawDt = ((now - lastFrameMs) / 1000f).coerceIn(0.01f, 0.08f)
+                lastFrameMs = now
+                val speedMul = _simSpeed.value.multiplier
+                val simDt = rawDt * speedMul
+                _worldTime.value += rawDt
+
+                if (actionResetMs > 0L && now >= actionResetMs) {
+                    actionResetMs = 0L
+                    _isSleeping.value = false
+                    _activeActionLabel.value = null
+                    if (_activePanel.value != ActivePanel.WRITING_DESK) {
+                        _isSeated.value = false
+                    }
+                }
+
+                // Sim Clock (1 Sim minute every ~0.85s at 1x)
+                val clockStepMs = (850f / speedMul.coerceAtLeast(0.5f)).toLong()
+                if (speedMul > 0f && now - lastClockTickMs > clockStepMs) {
+                    lastClockTickMs = now
+                    val nextMin = _simMinuteOfDay.value + 1
+                    if (nextMin >= 1440) {
+                        _simMinuteOfDay.value = 0
+                        _simDay.value += 1
+                    } else {
+                        _simMinuteOfDay.value = nextMin
+                    }
+                    val hour = _simMinuteOfDay.value / 60
+                    _timeMood.value = when (hour) {
+                        in 6..16 -> TimeMood.MORNING
+                        in 17..20 -> TimeMood.GOLDEN
+                        else -> TimeMood.NIGHT
+                    }
+                }
+
+                // Vehicles & Autonomous NPC Daily Routines
+                if (speedMul > 0f) {
+                    for (v in vehicles) {
+                        if (v.axisZ) {
+                            v.z += v.dir * v.speed * simDt
+                            if (v.dir > 0f && v.z > v.maxPos) v.z = v.minPos
+                            if (v.dir < 0f && v.z < v.minPos) v.z = v.maxPos
+                        } else {
+                            v.x += v.dir * v.speed * simDt
+                            if (v.dir > 0f && v.x > v.maxPos) v.x = v.minPos
+                            if (v.dir < 0f && v.x < v.minPos) v.x = v.maxPos
+                        }
+                    }
+                    stepAutonomousNpcs(simDt)
+                }
+
+                // Player Locomotion (Joystick or 3D Ray-Picked Walk Target)
+                if (!_isSeated.value && !_isSleeping.value && !_isBuildMode.value) {
+                    var mx = joystickX
+                    var mz = joystickY
+                    val target = walkTarget
+                    if (hypot(mx, mz) < 0.08f && target != null) {
+                        val dx = target.first - _playerX.value
+                        val dz = target.second - _playerZ.value
+                        val dist = hypot(dx, dz)
+                        if (dist > 0.48f) {
+                            mx = dx / dist
+                            mz = dz / dist
+                        } else {
+                            if (pendingSubWaypoint != null) {
+                                val nextWp = pendingSubWaypoint!!
+                                pendingSubWaypoint = null
+                                val nowInside = isInsideHouse(_playerX.value, _playerZ.value)
+                                val nextInside = isInsideHouse(nextWp.first, nextWp.second)
+                                if (!nowInside && nextInside) {
+                                    walkTarget = FRONT_DOOR_X to 4.2f
+                                    pendingSubWaypoint = nextWp
+                                } else {
+                                    walkTarget = nextWp
+                                }
+                            } else {
+                                walkTarget = null
+                                pendingFurnitureUse?.let { item ->
+                                    pendingFurnitureUse = null
+                                    executeFurnitureEffect(item)
+                                }
+                                pendingSimInteract?.let { (sim, act) ->
+                                    pendingSimInteract = null
+                                    executeSimInteraction(sim, act)
+                                }
+                                pendingVenueInteract?.let { venue ->
+                                    pendingVenueInteract = null
+                                    executeVenueInteraction(venue)
+                                }
+                            }
+                        }
+                    } else if (hypot(mx, mz) >= 0.08f) {
+                        walkTarget = null
+                        pendingSubWaypoint = null
+                        pendingFurnitureUse = null
+                        pendingSimInteract = null
+                        pendingVenueInteract = null
+                    }
+
+                    val mag = hypot(mx, mz)
+                    if (mag > 0.08f) {
+                        // Rotate joystick input relative to camera yaw so "Up" always walks away from camera!
+                        val sinY = kotlin.math.sin(_cameraYaw.value)
+                        val cosY = kotlin.math.cos(_cameraYaw.value)
+                        val worldMx = mx * cosY + mz * sinY
+                        val worldMz = -mx * sinY + mz * cosY
+
+                        val moveSpeed = (if (_isSprinting.value) 6.8f else 3.8f) * speedMul.coerceAtLeast(1f)
+                        val rawNextX = (_playerX.value + worldMx * moveSpeed * rawDt).coerceIn(-34f, 34f)
+                        val rawNextZ = (_playerZ.value + worldMz * moveSpeed * rawDt).coerceIn(-22f, 24f)
+                        val (resolvedX, resolvedZ) = resolveWallCollision(
+                            oldX = _playerX.value,
+                            oldZ = _playerZ.value,
+                            targetX = rawNextX,
+                            targetZ = rawNextZ,
+                            walls = homeWalls.value,
+                            radius = 0.32f
+                        )
+                        _playerX.value = resolvedX
+                        _playerZ.value = resolvedZ
+                        _playerFacing.value = atan2(worldMx, worldMz)
+                        _walkPhase.value += rawDt * (if (_isSprinting.value) 13f else 8.5f)
+                        _isMoving.value = true
+                    } else {
+                        _isMoving.value = false
+                    }
+                } else {
+                    _isMoving.value = false
+                }
+
+                val currentProfile = (profileState.value as? ProfileUiState.Ready)?.profile
+                val needsInterval = (11000f / speedMul.coerceAtLeast(0.5f)).toLong()
+                if (currentProfile != null && speedMul > 0f && now - lastNeedsDecayMs > needsInterval) {
+                    lastNeedsDecayMs = now
+                    tickSimNeeds(currentProfile)
+                }
+
+                val workInterval = (2200f / speedMul.coerceAtLeast(0.5f)).toLong()
+                if (currentProfile != null && currentProfile.isWorking && speedMul > 0f && now - lastWorkTickMs > workInterval) {
+                    lastWorkTickMs = now
+                    tickCareerShift(currentProfile)
+                }
+
+                delay(28L)
+            }
+        }
+    }
+
+    private fun stepAutonomousNpcs(simDt: Float) {
+        val hour = _simMinuteOfDay.value / 60
+        val current = _liveNpcs.value
+        if (current.isEmpty()) return
+
+        val walls = homeWalls.value
+        val updated = current.mapIndexed { idx, sim ->
+            val (goalX, goalZ, routine) = routineTargetFor(sim, hour, idx)
+            val isHousehold = sim.role == SimRole.SPOUSE || sim.role == SimRole.CHILD
+
+            val (steerX, steerZ) = getSteerTarget(
+                simX = sim.posX,
+                simZ = sim.posZ,
+                goalX = goalX,
+                goalZ = goalZ,
+                isHousehold = isHousehold
+            )
+
+            val dx = steerX - sim.posX
+            val dz = steerZ - sim.posZ
+            val dist = hypot(dx, dz)
+            if (dist > 0.35f) {
+                val speed = if (sim.isChild) 1.5f else 1.85f
+                val step = (speed * simDt).coerceAtMost(dist)
+                val desiredX = sim.posX + (dx / dist) * step
+                val desiredZ = sim.posZ + (dz / dist) * step
+
+                // Apply solid wall collision
+                val (collidedX, collidedZ) = resolveWallCollision(
+                    oldX = sim.posX,
+                    oldZ = sim.posZ,
+                    targetX = desiredX,
+                    targetZ = desiredZ,
+                    walls = walls,
+                    radius = 0.30f
+                )
+
+                // Non-household townspeople are strictly clamped outside the house footprint
+                val (finalX, finalZ) = if (!isHousehold) {
+                    clampOutsideHouse(collidedX, collidedZ)
+                } else {
+                    collidedX to collidedZ
+                }
+
+                val moveDist = hypot(finalX - sim.posX, finalZ - sim.posZ)
+                val face = if (moveDist > 0.01f) atan2(finalX - sim.posX, finalZ - sim.posZ) else sim.facing
+                val isMoving = moveDist > 0.005f
+                val act = if (isMoving) {
+                    if (sim.routine == RoutineActivity.PLAY) RoutineActivity.PLAY else RoutineActivity.STROLL
+                } else {
+                    routine
+                }
+                sim.copy(posX = finalX, posZ = finalZ, facing = face, routine = act)
+            } else {
+                sim.copy(routine = routine)
+            }
+        }
+        _liveNpcs.value = updated
+    }
+
+    private fun getSteerTarget(
+        simX: Float,
+        simZ: Float,
+        goalX: Float,
+        goalZ: Float,
+        isHousehold: Boolean
+    ): Pair<Float, Float> {
+        val houseBoxMinX = -7.6f
+        val houseBoxMaxX = 7.6f
+        val houseBoxMinZ = -5.8f
+        val houseBoxMaxZ = 6.2f
+
+        if (!isHousehold) {
+            val crossesHouse = doesLineCrossBox(
+                simX, simZ, goalX, goalZ,
+                houseBoxMinX, houseBoxMaxX, houseBoxMinZ, houseBoxMaxZ
+            )
+            if (!crossesHouse) {
+                return goalX to goalZ
+            }
+
+            return when {
+                simZ <= -5.5f -> {
+                    if (simX <= 0f) -10.5f to 9.5f else 10.5f to 9.5f
+                }
+                simZ >= 5.5f -> {
+                    if (simX <= 0f) -10.5f to -10.8f else 10.5f to -10.8f
+                }
+                simX <= -7.0f -> {
+                    if ((simZ + goalZ) <= 0f) -10.5f to -10.8f else -10.5f to 9.5f
+                }
+                simX >= 7.0f -> {
+                    if ((simZ + goalZ) <= 0f) 10.5f to -10.8f else 10.5f to 9.5f
+                }
+                else -> {
+                    FRONT_PORCH_X to FRONT_SIDEWALK_Z
+                }
+            }
+        } else {
+            val simInside = isInsideHouse(simX, simZ)
+            val goalInside = isInsideHouse(goalX, goalZ)
+
+            if (simInside && !goalInside) {
+                return when {
+                    simZ < 4.4f -> FRONT_DOOR_X to 4.4f
+                    simZ in 4.4f..5.5f -> FRONT_PORCH_X to FRONT_PORCH_Z
+                    simZ in 5.5f..7.8f -> FRONT_PORCH_X to FRONT_SIDEWALK_Z
+                    else -> goalX to goalZ
+                }
+            } else if (!simInside && goalInside) {
+                val nearFrontPorch = kotlin.math.abs(simX - FRONT_PORCH_X) < 1.8f && simZ in 5.0f..9.5f
+                return when {
+                    !nearFrontPorch -> {
+                        if (doesLineCrossBox(simX, simZ, FRONT_PORCH_X, FRONT_SIDEWALK_Z, houseBoxMinX, houseBoxMaxX, houseBoxMinZ, houseBoxMaxZ)) {
+                            if (simX <= 0f) -10.5f to 9.5f else 10.5f to 9.5f
+                        } else {
+                            FRONT_PORCH_X to FRONT_SIDEWALK_Z
+                        }
+                    }
+                    simZ > 6.0f -> FRONT_PORCH_X to FRONT_PORCH_Z
+                    simZ in 4.6f..6.0f -> FRONT_DOOR_X to 4.3f
+                    else -> goalX to goalZ
+                }
+            } else if (simInside && goalInside) {
+                val isBedroomSim = simZ < 0f && simX < 0f
+                val isBedroomGoal = goalZ < 0f && goalX < 0f
+                if (isBedroomSim != isBedroomGoal) {
+                    val distToDoor = hypot(simX - (-2.475f), simZ - 0.0f)
+                    if (distToDoor > 0.5f) {
+                        return -2.475f to 0.0f
+                    }
+                }
+                return goalX to goalZ
+            } else {
+                if (doesLineCrossBox(simX, simZ, goalX, goalZ, houseBoxMinX, houseBoxMaxX, houseBoxMinZ, houseBoxMaxZ)) {
+                    return if (simX <= 0f) -10.5f to 9.5f else 10.5f to 9.5f
+                }
+                return goalX to goalZ
+            }
+        }
+    }
+
+    private fun clampOutsideHouse(x: Float, z: Float): Pair<Float, Float> {
+        val minX = -7.2f
+        val maxX = 7.2f
+        val minZ = -5.4f
+        val maxZ = 5.4f
+        if (x in minX..maxX && z in minZ..maxZ) {
+            return if (z >= 0f) {
+                x to 8.2f
+            } else {
+                x to -9.5f
+            }
+        }
+        return x to z
+    }
+
+    fun setPlayerWalkDestination(destX: Float, destZ: Float) {
+        val playerInside = isInsideHouse(_playerX.value, _playerZ.value)
+        val destInside = isInsideHouse(destX, destZ)
+
+        if (playerInside && !destInside) {
+            pendingSubWaypoint = destX to destZ
+            walkTarget = FRONT_PORCH_X to FRONT_PORCH_Z
+        } else if (!playerInside && destInside) {
+            pendingSubWaypoint = destX to destZ
+            walkTarget = FRONT_PORCH_X to FRONT_PORCH_Z
+        } else {
+            pendingSubWaypoint = null
+            walkTarget = destX to destZ
+        }
+    }
+
+    private fun routineTargetFor(sim: SimNpcState, hour: Int, idx: Int): Triple<Float, Float, RoutineActivity> {
+        if (sim.role == SimRole.CHILD) {
+            return if (hour >= 22 || hour < 7) Triple(-3.0f, -2.5f, RoutineActivity.SLEEP)
+            else Triple(1.5f, 2.0f, RoutineActivity.PLAY)
+        }
+        if (sim.role == SimRole.SPOUSE) {
+            return when {
+                hour >= 23 || hour < 7 -> Triple(-4.1f, -3.6f, RoutineActivity.SLEEP)
+                hour in 9..16 -> Triple(16.0f, -11.5f, RoutineActivity.WORK)
+                else -> Triple(1.2f, 2.2f, RoutineActivity.HOME_RELAX)
+            }
+        }
+        return when (idx % 5) {
+            0 -> when { // Defne
+                hour in 8..13 -> Triple(-15.5f, -11.5f, RoutineActivity.COFFEE)
+                hour in 14..19 -> Triple(-16.0f, 9.5f, RoutineActivity.STROLL)
+                else -> Triple(-15.5f, -8.0f, RoutineActivity.HOME_RELAX)
+            }
+            1 -> when { // Mert
+                hour in 9..17 -> Triple(16.2f, -11.2f, RoutineActivity.WORK)
+                else -> Triple(15.5f, 8.2f, RoutineActivity.STROLL)
+            }
+            2 -> when { // Zeynep
+                hour in 10..18 -> Triple(-1.2f, 16.5f, RoutineActivity.STROLL)
+                else -> Triple(-15.0f, -12.0f, RoutineActivity.COFFEE)
+            }
+            3 -> Triple(-14.5f + sin(_worldTime.value * 0.14f) * 3.5f, 11.2f, RoutineActivity.STROLL)
+            else -> Triple(14.5f + sin(_worldTime.value * 0.12f) * 2.5f, 10.5f, RoutineActivity.STROLL)
+        }
+    }
+
+    private fun tickSimNeeds(profile: PlayerProfile) {
+        val traits = profile.traitList()
+        val energyDrop = if (traits.contains(SimTrait.ACTIVE)) 1 else 2
+        val hygieneDrop = if (traits.contains(SimTrait.NEAT)) 1 else 2
+        val funDrop = if (traits.contains(SimTrait.CHEERFUL)) 0 else 1
+        val insideHouse = isInsideHouse(_playerX.value, _playerZ.value)
+        val comfortBonus = if (insideHouse) 1 else 0
+
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "hunger" to (profile.hunger - 2).coerceIn(0, 100),
+                    "energy" to (profile.energy - energyDrop).coerceIn(0, 100),
+                    "hygiene" to (profile.hygiene - hygieneDrop).coerceIn(0, 100),
+                    "funNeed" to (profile.funNeed - funDrop + comfortBonus).coerceIn(0, 100),
+                    "socialNeed" to (profile.socialNeed - 1).coerceIn(0, 100)
+                )
+            )
+        }
+    }
+
+    private fun tickCareerShift(profile: PlayerProfile) {
+        val career = profile.careerEnum()
+        val traits = profile.traitList()
+        val ambitiousBonus = if (traits.contains(SimTrait.AMBITIOUS) || profile.aspirationEnum() == SimAspiration.TYCOON) 1.22f else 1.0f
+        val nextProg = (profile.workProgress + 16).coerceAtMost(100)
+        viewModelScope.launch {
+            if (nextProg >= 100) {
+                val pay = ((career.baseSalary + (profile.careerLevel - 1) * 260L) * ambitiousBonus).toLong()
+                val nextLevel = (profile.careerLevel + 1).coerceAtMost(5)
+                val promoted = nextLevel > profile.careerLevel
+                repository.updateProfileFields(
+                    currentUserId,
+                    mapOf(
+                        "isWorking" to false,
+                        "workProgress" to 0,
+                        "careerLevel" to nextLevel,
+                        "money" to (profile.money + pay),
+                        "energy" to (profile.energy - 14).coerceAtLeast(10),
+                        "reputation" to (profile.reputation + if (promoted) 15 else 5)
+                    )
+                )
+                _activeActionLabel.value = null
+                val msg = if (promoted) "Terfi aldın! Seviye $nextLevel · +$pay ₺ maaş" else "Mesai bitti! +$pay ₺ maaş kazandın"
+                showToast(msg, "#4F6F61")
+            } else {
+                repository.updateProfileFields(
+                    currentUserId,
+                    mapOf("workProgress" to nextProg)
+                )
+            }
+        }
+    }
+
+    // --- 3D Touch, Orbit, Zoom & Ray Picking ---
+
+    fun onOrbitDrag(deltaYaw: Float, deltaPitch: Float) {
+        _cameraYaw.value += deltaYaw
+        _cameraPitchOffset.value = (_cameraPitchOffset.value + deltaPitch).coerceIn(-0.35f, 0.55f)
+    }
+
+    fun onPinchZoom(scaleFactor: Float) {
+        _cameraZoom.value = (_cameraZoom.value * scaleFactor).coerceIn(0.48f, 2.35f)
+    }
+
+    fun cycleCameraMode() {
+        val next = _cameraMode.value.next()
+        _cameraMode.value = next
+        _cameraPitchOffset.value = 0f
+        _cameraZoom.value = 1.0f
+        showToast("Kamera: ${next.label}", "#2F6E7E")
+    }
+
+    fun cycleWallVisibility() {
+        val next = _wallVisibility.value.next()
+        _wallVisibility.value = next
+        showToast("Duvar Görünümü: ${next.label}", "#1B2A38")
+    }
+
+    fun rotateCamera(delta: Float) {
+        _cameraYaw.value += delta
+    }
+
+    fun adjustZoom(delta: Float) {
+        _cameraZoom.value = (_cameraZoom.value + delta).coerceIn(0.48f, 2.35f)
+    }
+
+    fun setJoystick(dx: Float, dy: Float) {
+        joystickX = dx.coerceIn(-1f, 1f)
+        joystickY = dy.coerceIn(-1f, 1f)
+    }
+
+    fun toggleSprint() {
+        _isSprinting.value = !_isSprinting.value
+    }
+
+    fun cycleSimSpeed() {
+        val all = SimSpeed.entries
+        val next = all[(_simSpeed.value.ordinal + 1) % all.size]
+        _simSpeed.value = next
+        showToast("Simülasyon Hızı: ${next.label}", "#2F6E7E")
+    }
+
+    fun cycleTimeMood() {
+        val next = _timeMood.value.next()
+        _timeMood.value = next
+        _simMinuteOfDay.value = next.displayHour * 60
+        showToast("Saat: ${next.displayHour}:00 · ${next.label}", "#1B2A38")
+    }
+
+    fun onRayPick(result: RayPickResult) {
+        if (_isBuildMode.value) {
+            handleBuildPick(result)
+            return
+        }
+        when (result) {
+            is RayPickResult.PickedSim -> {
+                _worldTapTarget.value = WorldTapTarget.NpcSim(result.sim)
+            }
+            is RayPickResult.PickedFurniture -> {
+                _worldTapTarget.value = WorldTapTarget.HomeFurniture(result.item)
+            }
+            is RayPickResult.PickedVenue -> {
+                _worldTapTarget.value = WorldTapTarget.NeighborhoodVenue(result.venue)
+            }
+            is RayPickResult.PickedGround -> {
+                _worldTapTarget.value = null
+                pendingFurnitureUse = null
+                pendingSimInteract = null
+                pendingVenueInteract = null
+                setPlayerWalkDestination(result.x.coerceIn(-33f, 33f), result.z.coerceIn(-21f, 23f))
+            }
+            else -> Unit
+        }
+    }
+
+    private fun handleBuildPick(result: RayPickResult) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        when (result) {
+            is RayPickResult.PickedFurniture -> {
+                if (_buildTool.value == BuildTool.BULLDOZE) {
+                    sellSelectedItem(result.item)
+                } else {
+                    _selectedFurnitureId.value = result.item.id
+                    _movingFurnitureId.value = null
+                }
+            }
+            is RayPickResult.PickedWallEdge -> {
+                when (_buildTool.value) {
+                    BuildTool.WALL_SOLID, BuildTool.WALL_DOOR, BuildTool.WALL_WINDOW -> {
+                        val kind = when (_buildTool.value) {
+                            BuildTool.WALL_DOOR -> WallKind.DOOR
+                            BuildTool.WALL_WINDOW -> WallKind.WINDOW
+                            else -> WallKind.SOLID
+                        }
+                        placeOrUpgradeWall(profile, result.gx, result.gz, result.orientation, kind, result.existing)
+                    }
+                    BuildTool.BULLDOZE -> {
+                        result.existing?.let { wall ->
+                            viewModelScope.launch {
+                                repository.deleteHomeWall(wall.id)
+                                repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money + 70L)))
+                                showToast("Duvar kaldırıldı (+70 ₺)", "#C99A4E")
+                            }
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+            is RayPickResult.PickedHomeTile -> {
+                val movingId = _movingFurnitureId.value
+                if (movingId != null) {
+                    moveFurnitureToTile(movingId, result.gx, result.gz)
+                    return
+                }
+                val invPlace = _pendingInventoryPlace.value
+                if (invPlace != null) {
+                    placeInventoryFurnitureAt(invPlace, result.gx, result.gz)
+                    return
+                }
+                when (_buildTool.value) {
+                    BuildTool.FURNITURE -> placeNewFurnitureAt(profile, result.gx, result.gz)
+                    BuildTool.ROOM_PRESET -> placeRoomPresetAt(profile, result.gx, result.gz)
+                    else -> Unit
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    // --- Build Mode: Walls, Doors, Windows, Room Presets & Furniture ---
+
+    fun enterBuildMode(selectedItemId: String? = null) {
+        _worldTapTarget.value = null
+        _isSeated.value = false
+        _isSleeping.value = false
+        _activePanel.value = ActivePanel.NONE
+        _activeDrawer.value = HudDrawerTab.BUILD
+        _isBuildMode.value = true
+        _selectedFurnitureId.value = selectedItemId
+        _movingFurnitureId.value = null
+        _pendingInventoryPlace.value = null
+        walkTarget = null
+        pendingSubWaypoint = null
+    }
+
+    fun exitBuildMode() {
+        _isBuildMode.value = false
+        _selectedFurnitureId.value = null
+        _movingFurnitureId.value = null
+        _pendingInventoryPlace.value = null
+        if (_activeDrawer.value == HudDrawerTab.BUILD) {
+            _activeDrawer.value = HudDrawerTab.NONE
+        }
+    }
+
+    fun selectBuildTool(tool: BuildTool) {
+        _buildTool.value = tool
+        _movingFurnitureId.value = null
+        _pendingInventoryPlace.value = null
+    }
+
+    fun selectBuildKind(kind: FurnitureKind) {
+        _buildTool.value = BuildTool.FURNITURE
+        _selectedBuildKind.value = kind
+        _selectedFurnitureId.value = null
+        _movingFurnitureId.value = null
+        _pendingInventoryPlace.value = null
+    }
+
+    fun selectRoomPreset(preset: RoomPreset) {
+        _buildTool.value = BuildTool.ROOM_PRESET
+        _selectedRoomPreset.value = preset
+    }
+
+    fun rotateBuild() {
+        _buildRotation.value = (_buildRotation.value + 1) % 4
+    }
+
+    fun startMovingSelectedFurniture(item: PlacedFurniture) {
+        _selectedFurnitureId.value = item.id
+        _movingFurnitureId.value = item.id
+        _buildTool.value = BuildTool.FURNITURE
+        showToast("Yeni konuma yerleştirmek için boş bir kareye dokun.", "#2F6E7E")
+    }
+
+    fun clearSelectedFurniture() {
+        _selectedFurnitureId.value = null
+        _movingFurnitureId.value = null
+    }
+
+    private fun moveFurnitureToTile(itemId: String, gx: Int, gz: Int) {
+        val item = homeFurniture.value.firstOrNull { it.id == itemId } ?: return
+        val occupied = homeFurniture.value.any { it.id != itemId && it.gridX == gx && it.gridZ == gz }
+        if (occupied) {
+            showToast("Bu karede başka bir eşya var.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            repository.upsertHomeFurniture(item.copy(gridX = gx, gridZ = gz))
+            _movingFurnitureId.value = null
+            showToast("${item.kind.label} taşındı!", "#4F6F61")
+        }
+    }
+
+    private fun placeNewFurnitureAt(profile: PlayerProfile, gx: Int, gz: Int) {
+        val existing = homeFurniture.value.firstOrNull { it.gridX == gx && it.gridZ == gz }
+        if (existing != null) {
+            _selectedFurnitureId.value = existing.id
+            return
+        }
+        val kind = _selectedBuildKind.value
+        val discount = if (profile.aspirationEnum() == SimAspiration.ARCHITECT) 0.85f else 1.0f
+        val cost = (kind.price * discount).toLong()
+        if (profile.money < cost) {
+            showToast("${kind.label} için $cost ₺ gerekli.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            val newId = "furn_${System.currentTimeMillis()}_${Random.nextInt(100, 999)}"
+            repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - cost)))
+            repository.upsertHomeFurniture(
+                PlacedFurniture(
+                    id = newId,
+                    userId = currentUserId,
+                    kind = kind,
+                    gridX = gx,
+                    gridZ = gz,
+                    rotationQuarter = _buildRotation.value
+                )
+            )
+            showToast("${kind.label} yerleştirildi!", "#4F6F61")
+        }
+    }
+
+    private fun placeInventoryFurnitureAt(invItem: InventoryItem, gx: Int, gz: Int) {
+        val occupied = homeFurniture.value.any { it.gridX == gx && it.gridZ == gz }
+        if (occupied) {
+            showToast("Bu kare dolu, boş bir kareye dokun.", "#A84A35")
+            return
+        }
+        val kind = FurnitureKind.entries.firstOrNull { it.name == invItem.refKey } ?: return
+        viewModelScope.launch {
+            val newId = "furn_${System.currentTimeMillis()}_${Random.nextInt(100, 999)}"
+            repository.upsertHomeFurniture(
+                PlacedFurniture(
+                    id = newId,
+                    userId = currentUserId,
+                    kind = kind,
+                    gridX = gx,
+                    gridZ = gz,
+                    rotationQuarter = _buildRotation.value
+                )
+            )
+            repository.consumeInventoryItem(invItem)
+            _pendingInventoryPlace.value = null
+            showToast("Envanterden ${kind.label} yerleştirildi!", "#4F6F61")
+        }
+    }
+
+    private fun placeOrUpgradeWall(
+        profile: PlayerProfile,
+        gx: Int,
+        gz: Int,
+        orientation: WallOrientation,
+        kind: WallKind,
+        existing: HomeWallSegment?
+    ) {
+        if (existing?.kind == kind) return
+        if (profile.money < kind.price) {
+            showToast("${kind.label} için ${kind.price} ₺ gerekli.", "#A84A35")
+            return
+        }
+        val wallId = existing?.id ?: "w_${currentUserId}_${orientation.name}_${gx}_${gz}"
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - kind.price)))
+            repository.upsertHomeWall(HomeWallSegment(wallId, currentUserId, gx, gz, orientation, kind))
+            showToast("${kind.label} eklendi!", "#4F6F61")
+        }
+    }
+
+    private fun placeRoomPresetAt(profile: PlayerProfile, startX: Int, startZ: Int) {
+        val preset = _selectedRoomPreset.value
+        val gx0 = startX.coerceIn(0, HOME_GRID_COLS - preset.wTiles)
+        val gz0 = startZ.coerceIn(0, HOME_GRID_ROWS - preset.dTiles)
+        if (profile.money < preset.price) {
+            showToast("${preset.label} için ${preset.price} ₺ gerekli.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - preset.price)))
+            for (x in gx0 until (gx0 + preset.wTiles)) {
+                val nKind = if (x == gx0 + 1) WallKind.WINDOW else WallKind.SOLID
+                val sKind = if (x == gx0 + 1) WallKind.DOOR else WallKind.SOLID
+                repository.upsertHomeWall(HomeWallSegment("w_${currentUserId}_N_${x}_${gz0}", currentUserId, x, gz0, WallOrientation.NORTH, nKind))
+                repository.upsertHomeWall(HomeWallSegment("w_${currentUserId}_N_${x}_${gz0 + preset.dTiles}", currentUserId, x, gz0 + preset.dTiles, WallOrientation.NORTH, sKind))
+            }
+            for (z in gz0 until (gz0 + preset.dTiles)) {
+                repository.upsertHomeWall(HomeWallSegment("w_${currentUserId}_W_${gx0}_${z}", currentUserId, gx0, z, WallOrientation.WEST, WallKind.SOLID))
+                repository.upsertHomeWall(HomeWallSegment("w_${currentUserId}_W_${gx0 + preset.wTiles}_${z}", currentUserId, gx0 + preset.wTiles, z, WallOrientation.WEST, WallKind.SOLID))
+            }
+            val furnList = when (preset) {
+                RoomPreset.BEDROOM -> listOf(FurnitureKind.BED to (gx0 to gz0), FurnitureKind.LAMP to (gx0 + 1 to gz0))
+                RoomPreset.KITCHEN -> listOf(FurnitureKind.FRIDGE to (gx0 to gz0), FurnitureKind.STOVE to (gx0 + 1 to gz0))
+                RoomPreset.BATHROOM -> listOf(FurnitureKind.SHOWER to (gx0 to gz0), FurnitureKind.TOILET to (gx0 + 1 to gz0))
+                RoomPreset.STUDY -> listOf(FurnitureKind.DESK to (gx0 to gz0), FurnitureKind.BOOKCASE to (gx0 + 1 to gz0))
+            }
+            for ((kind, pos) in furnList) {
+                val occupied = homeFurniture.value.any { it.gridX == pos.first && it.gridZ == pos.second }
+                if (!occupied) {
+                    repository.upsertHomeFurniture(
+                        PlacedFurniture("furn_${System.currentTimeMillis()}_${Random.nextInt(100, 999)}", currentUserId, kind, pos.first, pos.second, 0)
+                    )
+                }
+            }
+            showToast("${preset.label} inşa edildi!", "#4F6F61")
+        }
+    }
+
+    fun rotateSelectedItem(item: PlacedFurniture) {
+        viewModelScope.launch {
+            repository.upsertHomeFurniture(item.copy(rotationQuarter = (item.rotationQuarter + 1) % 4))
+        }
+    }
+
+    fun storeFurnitureToInventory(item: PlacedFurniture) {
+        viewModelScope.launch {
+            repository.deleteHomeFurniture(item.id)
+            repository.addInventoryItem(
+                userId = currentUserId,
+                category = InventoryCategory.FURNITURE,
+                refKey = item.kind.name,
+                title = item.kind.label,
+                value = item.kind.price
+            )
+            _selectedFurnitureId.value = null
+            _worldTapTarget.value = null
+            showToast("${item.kind.label} envantere kaldırıldı.", "#2F6E7E")
+        }
+    }
+
+    fun sellSelectedItem(item: PlacedFurniture) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val refund = (item.kind.price * 0.7f).toLong()
+        viewModelScope.launch {
+            repository.deleteHomeFurniture(item.id)
+            repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money + refund)))
+            _selectedFurnitureId.value = null
+            showToast("${item.kind.label} satıldı (+${refund} ₺).", "#C99A4E")
+        }
+    }
+
+    fun applyHomeFloor(style: HomeFloorStyle) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.homeFloorStyle == style.name) return
+        if (profile.money < style.price) {
+            showToast("${style.label} için ${style.price} ₺ gerekli.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - style.price), "homeFloorStyle" to style.name))
+            showToast("Zemin ${style.label} olarak güncellendi!", "#4F6F61")
+        }
+    }
+
+    fun applyHomeWall(style: HomeWallStyle) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.homeWallStyle == style.name) return
+        if (profile.money < style.price) {
+            showToast("${style.label} için ${style.price} ₺ gerekli.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - style.price), "homeWallStyle" to style.name))
+            showToast("Duvar ${style.label} olarak boyandı!", "#4F6F61")
+        }
+    }
+
+    fun upgradeHomeTier() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.homeTier >= 3) return
+        val cost = if (profile.homeTier == 1) 2400L else 5500L
+        if (profile.money < cost) {
+            showToast("Ev yükseltmesi için $cost ₺ gerekli.", "#A84A35")
+            return
+        }
+        val nextTier = profile.homeTier + 1
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - cost), "homeTier" to nextTier, "reputation" to (profile.reputation + 18)))
+            showToast("Evin Seviye $nextTier oldu!", "#C99A4E")
+        }
+    }
+
+    // --- Interactive Sims 4 Furniture, Venues, Career & Inventory ---
+
+    fun useFurniture(item: PlacedFurniture) {
+        _worldTapTarget.value = null
+        val (fx, fz) = homeGridToWorld(item.gridX, item.gridZ)
+        val dist = hypot(_playerX.value - fx, _playerZ.value - fz)
+        if (dist > 2.2f) {
+            pendingFurnitureUse = item
+            setPlayerWalkDestination(fx, fz + 0.8f)
+            _activeActionLabel.value = "${item.kind.label} yanına gidiliyor"
+        } else {
+            executeFurnitureEffect(item)
+        }
+    }
+
+    private fun executeFurnitureEffect(item: PlacedFurniture) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (item.kind == FurnitureKind.DESK) {
+            openWritingDesk(VenueId.STUDIO, null)
+            return
+        }
+        val (fx, fz) = homeGridToWorld(item.gridX, item.gridZ)
+        _playerX.value = fx
+        _playerZ.value = fz
+        _activeActionLabel.value = item.kind.actionLabel
+        actionResetMs = System.currentTimeMillis() + 2600L
+
+        viewModelScope.launch {
+            when (item.kind) {
+                FurnitureKind.BED -> {
+                    _isSleeping.value = true
+                    repository.updateProfileFields(currentUserId, mapOf("energy" to (profile.energy + 50).coerceAtMost(100)))
+                    showToast("Mışıl mışıl uyudun! +50 Enerji", "#4F6F61")
+                }
+                FurnitureKind.CRIB -> {
+                    if (profile.childName.isNotBlank()) {
+                        repository.updateProfileFields(currentUserId, mapOf("funNeed" to (profile.funNeed + 26).coerceAtMost(100), "socialNeed" to (profile.socialNeed + 24).coerceAtMost(100)))
+                        showToast("${profile.childName} ile ilgilendin! +26 Eğlence, +24 Sosyal", "#E5B96B")
+                    } else {
+                        showToast("Çocuğun olduğunda beşiği kullanabilirsin.", "#2F6E7E")
+                    }
+                }
+                FurnitureKind.SOFA -> {
+                    _isSeated.value = true
+                    repository.updateProfileFields(currentUserId, mapOf("energy" to (profile.energy + 24).coerceAtMost(100), "funNeed" to (profile.funNeed + 20).coerceAtMost(100)))
+                    showToast("Kanepede dinlendin! +24 Enerji, +20 Eğlence", "#4F6F61")
+                }
+                FurnitureKind.TV_UNIT -> {
+                    _isSeated.value = true
+                    repository.updateProfileFields(currentUserId, mapOf("funNeed" to (profile.funNeed + 36).coerceAtMost(100)))
+                    showToast("Film keyfi! +36 Eğlence", "#4675D8")
+                }
+                FurnitureKind.FRIDGE -> {
+                    repository.updateProfileFields(currentUserId, mapOf("hunger" to (profile.hunger + 38).coerceAtMost(100)))
+                    showToast("Buzdolabından atıştırmalık yedin! +38 Açlık", "#4F6F61")
+                }
+                FurnitureKind.STOVE -> {
+                    val bonus = if (profile.traitList().contains(SimTrait.FOODIE)) 15 else 0
+                    repository.updateProfileFields(currentUserId, mapOf("hunger" to (profile.hunger + 55 + bonus).coerceAtMost(100), "funNeed" to (profile.funNeed + 12).coerceAtMost(100)))
+                    repository.addInventoryItem(currentUserId, InventoryCategory.MEAL, "meal_home_${Random.nextInt(1, 4)}", "Ev Yapımı Akşam Yemeği", 180L)
+                    showToast("Lezzetli yemek pişirdin ve envantere porsiyon ekledin!", "#C99A4E")
+                }
+                FurnitureKind.DINING_TABLE -> {
+                    _isSeated.value = true
+                    repository.updateProfileFields(currentUserId, mapOf("hunger" to (profile.hunger + 32).coerceAtMost(100), "socialNeed" to (profile.socialNeed + 14).coerceAtMost(100)))
+                    showToast("Yemek masasında keyif! +32 Açlık, +14 Sosyal", "#4F6F61")
+                }
+                FurnitureKind.ESPRESSO -> {
+                    repository.updateProfileFields(currentUserId, mapOf("energy" to (profile.energy + 26).coerceAtMost(100), "inspiration" to (profile.inspiration + 14).coerceAtMost(100)))
+                    showToast("Taze espresso! +26 Enerji, +14 İlham", "#C99A4E")
+                }
+                FurnitureKind.SHOWER -> {
+                    repository.updateProfileFields(currentUserId, mapOf("hygiene" to (profile.hygiene + 60).coerceAtMost(100)))
+                    showToast("Ferahlatıcı duş! +60 Hijyen", "#4F93A8")
+                }
+                FurnitureKind.BATHTUB -> {
+                    repository.updateProfileFields(currentUserId, mapOf("hygiene" to (profile.hygiene + 65).coerceAtMost(100), "funNeed" to (profile.funNeed + 18).coerceAtMost(100)))
+                    showToast("Köpüklü banyo! +65 Hijyen, +18 Eğlence", "#4F93A8")
+                }
+                FurnitureKind.TOILET -> {
+                    repository.updateProfileFields(currentUserId, mapOf("hygiene" to (profile.hygiene + 28).coerceAtMost(100)))
+                    showToast("El yüz yıkandı! +28 Hijyen", "#4F93A8")
+                }
+                FurnitureKind.BOOKCASE -> {
+                    repository.updateProfileFields(currentUserId, mapOf("inspiration" to (profile.inspiration + 26).coerceAtMost(100), "funNeed" to (profile.funNeed + 20).coerceAtMost(100)))
+                    showToast("Kitap okudun! +26 İlham, +20 Eğlence", "#2F6E7E")
+                }
+                FurnitureKind.EASEL -> {
+                    val creativeBonus = if (profile.traitList().contains(SimTrait.CREATIVE)) 14 else 0
+                    repository.updateProfileFields(currentUserId, mapOf("inspiration" to (profile.inspiration + 28).coerceAtMost(100), "funNeed" to (profile.funNeed + 20).coerceAtMost(100)))
+                    repository.addInventoryItem(currentUserId, InventoryCategory.ART, "painting_${System.currentTimeMillis()}", "Moda Manzarası Tablosu", 340L + creativeBonus * 10L)
+                    showToast("Yeni tablo çizdin! Envanterden satabilirsin.", "#C99A4E")
+                }
+                FurnitureKind.PIANO -> {
+                    repository.updateProfileFields(currentUserId, mapOf("funNeed" to (profile.funNeed + 40).coerceAtMost(100), "inspiration" to (profile.inspiration + 22).coerceAtMost(100), "reputation" to (profile.reputation + 4)))
+                    showToast("Piyano resitali! +40 Eğlence, +22 İlham", "#C99A4E")
+                }
+                FurnitureKind.PLANT -> {
+                    repository.updateProfileFields(currentUserId, mapOf("inspiration" to (profile.inspiration + 12).coerceAtMost(100)))
+                    showToast("Bitkiyi suladın! +12 İlham", "#4F6F61")
+                }
+                FurnitureKind.LAMP -> {
+                    repository.updateProfileFields(currentUserId, mapOf("funNeed" to (profile.funNeed + 10).coerceAtMost(100)))
+                    showToast("Sıcak oda aydınlatması açıldı!", "#C99A4E")
+                }
+                FurnitureKind.RUG -> {
+                    repository.updateProfileFields(currentUserId, mapOf("funNeed" to (profile.funNeed + 14).coerceAtMost(100)))
+                    showToast("Evin havası değişti! +14 Eğlence", "#C99A4E")
+                }
+                FurnitureKind.DESK -> Unit
+            }
+        }
+    }
+
+    fun walkToVenueAndUse(venue: DistrictVenue) {
+        _worldTapTarget.value = null
+        pendingVenueInteract = venue
+        val doorZ = if (venue == DistrictVenue.PIER) venue.z - 2f else venue.z + venue.depth * 0.5f + 1.2f
+        setPlayerWalkDestination(venue.x, doorZ)
+        _activeActionLabel.value = "${venue.title} yönüne yürünüyor"
+    }
+
+    private fun executeVenueInteraction(venue: DistrictVenue) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        when (venue) {
+            DistrictVenue.CAFE -> {
+                if (profile.money >= 90L) {
+                    viewModelScope.launch {
+                        repository.updateProfileFields(
+                            currentUserId,
+                            mapOf(
+                                "money" to (profile.money - 90L),
+                                "hunger" to (profile.hunger + 34).coerceAtMost(100),
+                                "energy" to (profile.energy + 24).coerceAtMost(100),
+                                "socialNeed" to (profile.socialNeed + 18).coerceAtMost(100)
+                            )
+                        )
+                        showToast("Moda Kafe'de kahve & kruvasan! +34 Açlık, +24 Enerji", "#C99A4E")
+                    }
+                } else showToast("Kafe siparişi için 90 ₺ gerekli.", "#A84A35")
+            }
+            DistrictVenue.OFFICE -> goToWork()
+            DistrictVenue.PARK -> {
+                viewModelScope.launch {
+                    repository.updateProfileFields(currentUserId, mapOf("funNeed" to (profile.funNeed + 28).coerceAtMost(100), "energy" to (profile.energy + 14).coerceAtMost(100)))
+                    showToast("Sahil Parkı'nda temiz hava! +28 Eğlence", "#4F6F61")
+                }
+            }
+            DistrictVenue.MARKET -> {
+                viewModelScope.launch {
+                    if (profile.money >= 160L) {
+                        repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - 160L)))
+                        repository.addInventoryItem(currentUserId, InventoryCategory.GIFT, "gift_flowers_${System.currentTimeMillis()}", "Kırmızı Gül Buketi", 160L)
+                        showToast("Envantere hediye gül buketi eklendi!", "#C86475")
+                    } else showToast("Market hediyesi için 160 ₺ gerekli.", "#A84A35")
+                }
+            }
+            DistrictVenue.PIER -> {
+                viewModelScope.launch {
+                    repository.updateProfileFields(currentUserId, mapOf("inspiration" to (profile.inspiration + 24).coerceAtMost(100), "funNeed" to (profile.funNeed + 18).coerceAtMost(100)))
+                    showToast("Marmara İskelesi'nde gün batımı! +24 İlham", "#2F6E7E")
+                }
+            }
+        }
+    }
+
+    // --- Career Actions ---
+
+    fun selectCareer(career: SimCareer) {
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "careerId" to career.name,
+                    "careerLevel" to 1,
+                    "workProgress" to 0,
+                    "isWorking" to false
+                )
+            )
+            showToast("Yeni mesleğin: ${career.title}!", "#2F6E7E")
+        }
+    }
+
+    fun goToWork() {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.isWorking) return
+        val career = profile.careerEnum()
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("isWorking" to true))
+            _activeActionLabel.value = "${career.title} mesaisinde"
+            showToast("${career.venueName} mesaisi başladı!", "#4675D8")
+        }
+    }
+
+    // --- Social, Romance, Marriage & Children ---
+
+    fun interactWithNpc(sim: SimNpcState, interaction: SimInteraction) {
+        _worldTapTarget.value = null
+        val dist = hypot(_playerX.value - sim.posX, _playerZ.value - sim.posZ)
+        if (dist > 2.6f) {
+            pendingSimInteract = sim to interaction
+            setPlayerWalkDestination(sim.posX - 1.1f, sim.posZ)
+            _activeActionLabel.value = "${sim.name} yanına gidiliyor"
+        } else {
+            executeSimInteraction(sim, interaction)
+        }
+    }
+
+    private fun executeSimInteraction(sim: SimNpcState, interaction: SimInteraction) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val traits = profile.traitList()
+        val socialMult = if (traits.contains(SimTrait.SOCIAL_BUTTERFLY)) 1.3f else 1.0f
+        val romanticMult = if (traits.contains(SimTrait.ROMANTIC) || profile.aspirationEnum() == SimAspiration.SOULMATE) 1.3f else 1.0f
+
+        var fGain = 0
+        var rGain = 0
+        var socialGain = 16
+        var funGain = 8
+        var msg = ""
+
+        when (interaction) {
+            SimInteraction.GREET -> {
+                fGain = (8 * socialMult).roundToInt()
+                msg = "${sim.name} ile içten selamlaştın!"
+            }
+            SimInteraction.CHAT -> {
+                fGain = (12 * socialMult).roundToInt()
+                socialGain = 26
+                msg = "${sim.name} ile keyifli sohbet! +Sosyal"
+            }
+            SimInteraction.JOKE -> {
+                fGain = (14 * socialMult).roundToInt()
+                funGain = 26
+                msg = "${sim.name} şakana kahkahalarla güldü!"
+            }
+            SimInteraction.COMPLIMENT -> {
+                fGain = (10 * socialMult).roundToInt()
+                rGain = (10 * romanticMult).roundToInt()
+                msg = "${sim.name} iltifatına çok sevindi!"
+            }
+            SimInteraction.FLIRT -> {
+                rGain = (16 * romanticMult).roundToInt()
+                funGain = 16
+                msg = "${sim.name} ile romantik kıvılcımlar! ♥"
+            }
+            SimInteraction.KISS -> {
+                if (sim.romance < 30 && sim.role != SimRole.SPOUSE) {
+                    showToast("Önce flört ederek romantik bağı (%30+) güçlendir.", "#C86475")
+                    return
+                }
+                rGain = (22 * romanticMult).roundToInt()
+                funGain = 26
+                msg = "${sim.name} ile romantik öpücük! ♥♥"
+            }
+            SimInteraction.MARRY -> {
+                if (profile.spouseName.isNotBlank()) {
+                    showToast("Zaten ${profile.spouseName} ile evlisin!", "#A84A35")
+                    return
+                }
+                if (sim.romance < 55) {
+                    showToast("Evlenmek için romantik bağ en az %55 olmalı.", "#C86475")
+                    return
+                }
+                viewModelScope.launch {
+                    val updatedSim = sim.copy(
+                        role = SimRole.SPOUSE,
+                        friendship = (sim.friendship + 15).coerceAtMost(100),
+                        romance = 100,
+                        routine = RoutineActivity.HOME_RELAX,
+                        posX = 1.5f,
+                        posZ = 2.0f
+                    )
+                    repository.upsertSimRelationship(updatedSim)
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf(
+                            "spouseName" to sim.name,
+                            "spouseUid" to sim.npcId,
+                            "weddingVenue" to "Marmara İskelesi",
+                            "socialNeed" to 100,
+                            "funNeed" to 100,
+                            "reputation" to (profile.reputation + 20)
+                        )
+                    )
+                    showToast("Tebrikler! ${sim.name} ile evlendin ve evine taşındı! 💍", "#C86475")
+                }
+                return
+            }
+            SimInteraction.HAVE_CHILD -> {
+                if (profile.spouseName.isBlank()) {
+                    showToast("Çocuk sahibi olmak için önce bir Sim ile evlenmelisin.", "#A84A35")
+                    return
+                }
+                if (profile.childName.isNotBlank()) {
+                    showToast("${profile.childName} zaten evinde büyüyor!", "#2F6E7E")
+                    return
+                }
+                val childNames = listOf("Mina", "Atlas", "Can", "Maya")
+                val childName = childNames.random()
+                viewModelScope.launch {
+                    val childNpc = SimNpcState(
+                        id = "rel_${currentUserId}_child",
+                        userId = currentUserId,
+                        npcId = "npc_child_$currentUserId",
+                        name = childName,
+                        traitLabel = "Meraklı · Neşeli",
+                        role = SimRole.CHILD,
+                        friendship = 100,
+                        romance = 0,
+                        routine = RoutineActivity.PLAY,
+                        posX = -2.2f,
+                        posZ = 2.4f,
+                        facing = 0f,
+                        skinTone = profile.skinTone,
+                        hairStyle = "CURLY",
+                        hairColor = profile.hairColor,
+                        outfitStyle = "SPORT",
+                        outfitColor = "#E5B96B",
+                        bodyBuild = 0.88f,
+                        bodyHeight = 0.68f,
+                        isChild = true
+                    )
+                    repository.upsertSimRelationship(childNpc)
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf(
+                            "childName" to childName,
+                            "childAgeStage" to "Çocuk",
+                            "funNeed" to 100,
+                            "socialNeed" to 100
+                        )
+                    )
+                    showToast("Ailene hoş geldin $childName! 3D evinde yaşamaya başladı!", "#E5B96B")
+                }
+                return
+            }
+        }
+
+        val newFriend = (sim.friendship + fGain).coerceIn(0, 100)
+        val newRomance = (sim.romance + rGain).coerceIn(0, 100)
+        val newRole = when {
+            sim.role == SimRole.SPOUSE || sim.role == SimRole.CHILD -> sim.role
+            newRomance >= 50 -> SimRole.PARTNER
+            newFriend >= 35 -> SimRole.FRIEND
+            else -> SimRole.NEIGHBOR
+        }
+        val dx = _playerX.value - sim.posX
+        val dz = _playerZ.value - sim.posZ
+        val updatedSim = sim.copy(
+            friendship = newFriend,
+            romance = newRomance,
+            role = newRole,
+            facing = atan2(dx, dz)
+        )
+        _activeActionLabel.value = "${sim.name}: ${interaction.label}"
+        actionResetMs = System.currentTimeMillis() + 2000L
+
+        viewModelScope.launch {
+            repository.upsertSimRelationship(updatedSim)
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "socialNeed" to (profile.socialNeed + socialGain).coerceAtMost(100),
+                    "funNeed" to (profile.funNeed + funGain).coerceAtMost(100)
+                )
+            )
+            showToast(msg, if (rGain > 0) "#C86475" else "#2F6E7E")
+        }
+    }
+
+    // --- Inventory Actions ---
+
+    fun useInventoryItem(item: InventoryItem) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        when (item.category) {
+            InventoryCategory.MEAL -> {
+                viewModelScope.launch {
+                    repository.consumeInventoryItem(item)
+                    repository.updateProfileFields(currentUserId, mapOf("hunger" to (profile.hunger + 45).coerceAtMost(100), "energy" to (profile.energy + 12).coerceAtMost(100)))
+                    showToast("${item.title} yendi! +45 Açlık", "#4F6F61")
+                }
+            }
+            InventoryCategory.FURNITURE -> {
+                enterBuildMode()
+                _pendingInventoryPlace.value = item
+                showToast("Evin içinde boş bir kareye dokunarak ${item.title} yerleştir.", "#2F6E7E")
+            }
+            InventoryCategory.ART, InventoryCategory.GIFT -> {
+                viewModelScope.launch {
+                    repository.consumeInventoryItem(item)
+                    repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money + item.value)))
+                    showToast("${item.title} satıldı (+${item.value} ₺)!", "#C99A4E")
+                }
+            }
+        }
+    }
+
+    // --- HUD Drawer & Helpers ---
+
+    fun toggleDrawer(tab: HudDrawerTab) {
+        if (tab == HudDrawerTab.BUILD) {
+            if (_isBuildMode.value) exitBuildMode() else enterBuildMode()
+            return
+        }
+        if (_isBuildMode.value) exitBuildMode()
+        _activeDrawer.value = if (_activeDrawer.value == tab) HudDrawerTab.NONE else tab
+    }
+
+    fun closeDrawer() {
+        _activeDrawer.value = HudDrawerTab.NONE
+    }
+
+    fun goHome() {
+        _worldTapTarget.value = null
+        _isSeated.value = false
+        _isSleeping.value = false
+        _activePanel.value = ActivePanel.NONE
+        _playerX.value = FRONT_DOOR_X
+        _playerZ.value = 4.0f
+        walkTarget = null
+        pendingSubWaypoint = null
+        showToast("Evine döndün!", "#4F6F61")
+    }
+
+    fun dismissTapTarget() {
+        _worldTapTarget.value = null
+    }
+
+    // --- Character Creator ---
+
+    fun createProfile(profile: PlayerProfile) {
+        viewModelScope.launch {
+            _isCreatingCharacter.value = true
+            _creatorError.value = null
+            val res = repository.createProfile(profile)
+            _isCreatingCharacter.value = false
+            res.onFailure {
+                _creatorError.value = it.localizedMessage ?: "Profil oluşturulamadı."
+            }.onSuccess {
+                showToast("Yeni hayatına hoş geldin, ${profile.penName}!", "#4F6F61")
+                repository.createManuscript(
+                    Manuscript(
+                        userId = currentUserId,
+                        title = "Moda Günlükleri",
+                        genre = "Roman",
+                        synopsis = "Yeni taşındığım mahallede başlayan hikâyem.",
+                        chapterText = "Sabah güneşi pencereden içeri süzülürken kahvemi aldım ve ilk satırları yazdım.",
+                        wordCount = 13,
+                        quality = 54,
+                        stage = PublishingStage.DRAFT.name,
+                        authorName = profile.penName,
+                        coverHex = "#A84A35"
+                    )
+                )
+            }
+        }
+    }
+
+    // --- Publishing / Writing Desk / Social Sheet Actions ---
+
+    fun openWritingDesk(venue: VenueId, specific: Manuscript?) {
+        val draft = specific
+            ?: manuscripts.value.firstOrNull { it.stageEnum() == PublishingStage.DRAFT }
+            ?: Manuscript(
+                userId = currentUserId,
+                title = "Yeni Taslak",
+                genre = "Roman",
+                authorName = (profileState.value as? ProfileUiState.Ready)?.profile?.penName ?: "Sim"
+            )
+        _activeDeskVenue.value = venue
+        _activeManuscript.value = draft
+        _isSeated.value = true
+        _activePanel.value = ActivePanel.WRITING_DESK
+    }
+
+    fun standUpFromDesk() {
+        _isSeated.value = false
+        _activePanel.value = ActivePanel.NONE
+    }
+
+    fun saveManuscriptText(title: String, chapterText: String, wordCount: Int, quality: Int) {
+        val current = _activeManuscript.value ?: return
+        val venue = _activeDeskVenue.value
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        viewModelScope.launch {
+            if (current.id.isBlank()) {
+                repository.createManuscript(
+                    current.copy(title = title, chapterText = chapterText, wordCount = wordCount, quality = quality, venueBonus = venue.qualityBonus, authorName = profile.penName)
+                ).onSuccess { newId ->
+                    _activeManuscript.value = current.copy(id = newId, title = title, chapterText = chapterText, wordCount = wordCount, quality = quality)
+                    showToast("Taslak kaydedildi! Kalite: $quality", "#4F6F61")
+                }
+            } else {
+                repository.updateManuscript(
+                    current.id,
+                    mapOf("title" to title, "chapterText" to chapterText, "wordCount" to wordCount, "quality" to quality, "venueBonus" to venue.qualityBonus)
+                ).onSuccess {
+                    _activeManuscript.value = current.copy(title = title, chapterText = chapterText, wordCount = wordCount, quality = quality)
+                    showToast("Metin kaydedildi!", "#4F6F61")
+                }
+            }
+        }
+    }
+
+    fun createNewDraft(title: String, genre: String, synopsis: String, coverHex: String) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        viewModelScope.launch {
+            repository.createManuscript(
+                Manuscript(userId = currentUserId, title = title, genre = genre, synopsis = synopsis, authorName = profile.penName, coverHex = coverHex, quality = 38)
+            ).onSuccess { showToast("“$title” taslağı açıldı.", "#4F6F61") }
+        }
+    }
+
+    fun submitToPublisher(ms: Manuscript, house: PublisherHouse) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        viewModelScope.launch {
+            repository.updateManuscript(
+                ms.id,
+                mapOf("publisherMode" to PublisherMode.TRADITIONAL.name, "publisherName" to house.name, "royaltyRate" to house.royaltyRate, "advanceAmount" to house.advanceBase, "stage" to PublishingStage.PUBLISHED.name, "stageProgress" to 100)
+            ).onSuccess {
+                repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money + house.advanceBase / 2), "reputation" to (profile.reputation + 15)))
+                showToast("“${ms.title}” yayımlandı! +${house.advanceBase / 2} ₺ avans", "#4F6F61")
+            }
+        }
+    }
+
+    fun startSelfPublish(ms: Manuscript, paper: String, binding: String, printRun: Int, unitPrice: Int) = Unit
+    fun advanceManuscriptStage(ms: Manuscript) = Unit
+    fun signAuthor(author: SignableAuthor) = Unit
+
+    fun sendChat(text: String) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        viewModelScope.launch {
+            repository.sendChatMessage(currentUserId, profile.penName, text, "CHAT")
+        }
+    }
+
+    fun buyRing(ring: RingOption) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (profile.money < ring.price) return
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - ring.price), "ownedRing" to ring.name))
+            showToast("${ring.name} satın alındı!", "#C99A4E")
+            _activePanel.value = ActivePanel.NONE
+        }
+    }
+
+    fun sendFriendRequest(target: PlayerPresence) = Unit
+    fun buyCoffeeFor(target: PlayerPresence) = Unit
+    fun sendMarriageProposal(target: PlayerPresence, ringName: String, venueName: String, note: String) = Unit
+    fun respondToSocialEvent(ev: SocialEvent, accept: Boolean) = Unit
+
+    fun openPanel(panel: ActivePanel) {
+        _activePanel.value = panel
+    }
+
+    fun closePanel() {
+        if (_activePanel.value == ActivePanel.WRITING_DESK) standUpFromDesk()
+        else _activePanel.value = ActivePanel.NONE
+    }
+
+    fun dismissOfflineSummary() {
+        _offlineSummary.value = null
+    }
+
+    fun backgroundQualityBonus(bgName: String): Int =
+        LiteraryBackground.entries.firstOrNull { it.name == bgName }?.qualityBonus ?: 6
+
+    private fun showToast(text: String, hex: String = "#1B2A38") {
+        val toastObj = GameToast(System.currentTimeMillis(), text, hex)
+        _toast.value = toastObj
+        viewModelScope.launch {
+            delay(3000L)
+            if (_toast.value?.id == toastObj.id) _toast.value = null
+        }
+    }
+
+    private companion object {
+        const val TAG = "GameViewModel"
+    }
+}

@@ -1,0 +1,181 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Private player character, economy, career progress, and marriage state synced for offline progression.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of owner" },
+        "fullName": { "type": "string", "description": "Character full name" },
+        "penName": { "type": "string", "description": "Author pen name" },
+        "background": { "type": "string", "description": "Literary background identifier" },
+        "money": { "type": "integer", "description": "Balance in Turkish Lira" },
+        "energy": { "type": "integer", "description": "Energy level 0-100" },
+        "inspiration": { "type": "integer", "description": "Inspiration level 0-100" },
+        "reputation": { "type": "integer", "description": "Literary reputation score" },
+        "readers": { "type": "integer", "description": "Total reader count" },
+        "posX": { "type": "number", "description": "World X coordinate" },
+        "posZ": { "type": "number", "description": "World Z coordinate" },
+        "facing": { "type": "number", "description": "Facing angle in radians" },
+        "skinTone": { "type": "string" },
+        "hairStyle": { "type": "string" },
+        "hairColor": { "type": "string" },
+        "eyeColor": { "type": "string" },
+        "outfitStyle": { "type": "string" },
+        "outfitColor": { "type": "string" },
+        "glassesOn": { "type": "boolean" },
+        "ownedRing": { "type": "string" },
+        "spouseName": { "type": "string" },
+        "spouseUid": { "type": "string" },
+        "weddingVenue": { "type": "string" },
+        "lastSeenMs": { "type": "integer", "description": "Epoch ms used for offline progression" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Write with FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Write with FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "fullName", "penName", "background", "money", "energy", "inspiration", "reputation", "readers", "posX", "posZ", "facing", "lastSeenMs", "createdAt", "updatedAt"]
+    },
+    "Manuscript": {
+      "title": "Manuscript",
+      "description": "Player or signed author manuscript flowing through the realistic Turkish publishing pipeline.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "genre": { "type": "string" },
+        "synopsis": { "type": "string" },
+        "chapterText": { "type": "string" },
+        "wordCount": { "type": "integer" },
+        "quality": { "type": "integer" },
+        "stage": {
+          "type": "string",
+          "enum": ["DRAFT", "BETA_READER", "BOARD_REVIEW", "CONTRACT", "EDITING", "COVER_LAYOUT", "PRINT_SPEC", "ISBN_BANDROL", "PRINTING", "PUBLISHED"]
+        },
+        "stageProgress": { "type": "integer" },
+        "publisherMode": { "type": "string", "enum": ["TRADITIONAL", "SELF", "SIGNED_AUTHOR"] },
+        "publisherName": { "type": "string" },
+        "authorName": { "type": "string" },
+        "royaltyRate": { "type": "integer" },
+        "advanceAmount": { "type": "integer" },
+        "paperType": { "type": "string" },
+        "bindingType": { "type": "string" },
+        "printRun": { "type": "integer" },
+        "unitPrice": { "type": "integer" },
+        "isbn": { "type": "string" },
+        "bandrolCode": { "type": "string" },
+        "copiesSold": { "type": "integer" },
+        "totalRevenue": { "type": "integer" },
+        "venueBonus": { "type": "integer" },
+        "coverHex": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "genre", "stage", "publisherMode", "authorName", "wordCount", "quality", "stageProgress", "copiesSold", "totalRevenue", "createdAt", "updatedAt"]
+    },
+    "PlayerPresence": {
+      "title": "PlayerPresence",
+      "description": "Public non-PII position and appearance for rendering live online authors in Kadıköy–Moda.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "penName": { "type": "string" },
+        "onlineActive": { "type": "boolean" },
+        "posX": { "type": "number" },
+        "posZ": { "type": "number" },
+        "facing": { "type": "number" },
+        "venueName": { "type": "string" },
+        "seatedTyping": { "type": "boolean" },
+        "skinTone": { "type": "string" },
+        "hairStyle": { "type": "string" },
+        "hairColor": { "type": "string" },
+        "outfitStyle": { "type": "string" },
+        "outfitColor": { "type": "string" },
+        "glassesOn": { "type": "boolean" },
+        "spouseName": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "penName", "onlineActive", "posX", "posZ", "facing", "seatedTyping", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time Moda district chat message and event announcements.",
+      "type": "object",
+      "properties": {
+        "channelId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "messageKind": { "type": "string", "enum": ["CHAT", "COFFEE", "PROPOSAL", "WEDDING", "LAUNCH"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["channelId", "senderId", "senderName", "text", "messageKind", "createdAt"]
+    },
+    "SocialEvent": {
+      "title": "SocialEvent",
+      "description": "Friend requests, coffee gifts, and marriage proposals strictly scoped to participants.",
+      "type": "object",
+      "properties": {
+        "fromUid": { "type": "string" },
+        "fromName": { "type": "string" },
+        "toUid": { "type": "string" },
+        "toName": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "eventType": { "type": "string", "enum": ["FRIEND_REQUEST", "COFFEE_GIFT", "MARRIAGE_PROPOSAL"] },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "DECLINED"] },
+        "ringName": { "type": "string" },
+        "venueName": { "type": "string" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fromUid", "fromName", "toUid", "toName", "participantUids", "eventType", "status", "createdAt", "updatedAt"]
+    },
+    "ShowcaseBook": {
+      "title": "ShowcaseBook",
+      "description": "Published book showcased in the shared online Kadıköy bookstore vitrine.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "authorName": { "type": "string" },
+        "publisherName": { "type": "string" },
+        "genre": { "type": "string" },
+        "synopsis": { "type": "string" },
+        "isbn": { "type": "string" },
+        "quality": { "type": "integer" },
+        "unitPrice": { "type": "integer" },
+        "copiesSold": { "type": "integer" },
+        "listedActive": { "type": "boolean" },
+        "coverHex": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "authorName", "publisherName", "genre", "quality", "unitPrice", "copiesSold", "listedActive", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Private owner-scoped player save profile."
+    },
+    "/users/{userId}/manuscripts/{manuscriptId}": {
+      "schema": { "$ref": "#/entities/Manuscript" },
+      "description": "Owner-scoped manuscripts and publishing pipeline items."
+    },
+    "/presence/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerPresence" },
+      "description": "Online authors visible in the 3D district."
+    },
+    "/chat_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Public Moda square chat channel."
+    },
+    "/social_events/{eventId}": {
+      "schema": { "$ref": "#/entities/SocialEvent" },
+      "description": "Friendships, coffee gifts, and marriage proposals between two participants."
+    },
+    "/showcase_books/{bookId}": {
+      "schema": { "$ref": "#/entities/ShowcaseBook" },
+      "description": "Shared online bookstore vitrine."
+    }
+  }
+}

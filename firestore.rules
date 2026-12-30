@@ -1,0 +1,303 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared helper primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // 1. PlayerProfile validation
+    function isValidProfile(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 50 &&
+        data.penName is string && data.penName.size() >= 1 && data.penName.size() <= 50 &&
+        data.background is string && data.background.size() >= 1 && data.background.size() <= 40 &&
+        data.money is number && data.money >= 0 && data.money <= 100000000 &&
+        data.energy is int && data.energy >= 0 && data.energy <= 100 &&
+        data.inspiration is int && data.inspiration >= 0 && data.inspiration <= 100 &&
+        data.reputation is int && data.reputation >= 0 && data.reputation <= 1000000 &&
+        data.readers is int && data.readers >= 0 && data.readers <= 100000000 &&
+        data.posX is number && data.posX >= -100 && data.posX <= 100 &&
+        data.posZ is number && data.posZ >= -100 && data.posZ <= 100 &&
+        data.facing is number &&
+        data.lastSeenMs is number && data.lastSeenMs >= 0 &&
+        (!('skinTone' in data) || (data.skinTone is string && data.skinTone.size() <= 20)) &&
+        (!('hairStyle' in data) || (data.hairStyle is string && data.hairStyle.size() <= 30)) &&
+        (!('hairColor' in data) || (data.hairColor is string && data.hairColor.size() <= 20)) &&
+        (!('eyeColor' in data) || (data.eyeColor is string && data.eyeColor.size() <= 20)) &&
+        (!('outfitStyle' in data) || (data.outfitStyle is string && data.outfitStyle.size() <= 30)) &&
+        (!('outfitColor' in data) || (data.outfitColor is string && data.outfitColor.size() <= 20)) &&
+        (!('glassesOn' in data) || data.glassesOn is bool) &&
+        (!('ownedRing' in data) || (data.ownedRing is string && data.ownedRing.size() <= 60)) &&
+        (!('spouseName' in data) || (data.spouseName is string && data.spouseName.size() <= 50)) &&
+        (!('spouseUid' in data) || (data.spouseUid is string && data.spouseUid.size() <= 128)) &&
+        (!('weddingVenue' in data) || (data.weddingVenue is string && data.weddingVenue.size() <= 60));
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'fullName', 'penName', 'background', 'money', 'energy', 'inspiration', 'reputation', 'readers', 'posX', 'posZ', 'facing', 'lastSeenMs', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'fullName', 'penName', 'background', 'money', 'energy', 'inspiration', 'reputation', 'readers', 'posX', 'posZ', 'facing', 'skinTone', 'hairStyle', 'hairColor', 'eyeColor', 'outfitStyle', 'outfitColor', 'glassesOn', 'ownedRing', 'spouseName', 'spouseUid', 'weddingVenue', 'lastSeenMs', 'createdAt', 'updatedAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidProfile(incoming());
+
+      allow update: if isValidProfile(incoming()) &&
+        isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'penName', 'background', 'money', 'energy', 'inspiration',
+          'reputation', 'readers', 'posX', 'posZ', 'facing', 'skinTone', 'hairStyle',
+          'hairColor', 'eyeColor', 'outfitStyle', 'outfitColor', 'glassesOn',
+          'ownedRing', 'spouseName', 'spouseUid', 'weddingVenue', 'lastSeenMs', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // 2. Owner-scoped manuscripts subcollection
+      function isValidManuscript(data) {
+        return data.userId is string && data.userId == userId &&
+          data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+          data.genre is string && data.genre.size() >= 1 && data.genre.size() <= 40 &&
+          data.stage in ['DRAFT', 'BETA_READER', 'BOARD_REVIEW', 'CONTRACT', 'EDITING', 'COVER_LAYOUT', 'PRINT_SPEC', 'ISBN_BANDROL', 'PRINTING', 'PUBLISHED'] &&
+          data.publisherMode in ['TRADITIONAL', 'SELF', 'SIGNED_AUTHOR'] &&
+          data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+          data.wordCount is int && data.wordCount >= 0 && data.wordCount <= 500000 &&
+          data.quality is int && data.quality >= 0 && data.quality <= 100 &&
+          data.stageProgress is int && data.stageProgress >= 0 && data.stageProgress <= 100 &&
+          data.copiesSold is int && data.copiesSold >= 0 &&
+          data.totalRevenue is int && data.totalRevenue >= 0 &&
+          (!('synopsis' in data) || (data.synopsis is string && data.synopsis.size() <= 1500)) &&
+          (!('chapterText' in data) || (data.chapterText is string && data.chapterText.size() <= 25000)) &&
+          (!('publisherName' in data) || (data.publisherName is string && data.publisherName.size() <= 80)) &&
+          (!('royaltyRate' in data) || (data.royaltyRate is int && data.royaltyRate >= 0 && data.royaltyRate <= 100)) &&
+          (!('advanceAmount' in data) || (data.advanceAmount is int && data.advanceAmount >= 0)) &&
+          (!('paperType' in data) || (data.paperType is string && data.paperType.size() <= 40)) &&
+          (!('bindingType' in data) || (data.bindingType is string && data.bindingType.size() <= 40)) &&
+          (!('printRun' in data) || (data.printRun is int && data.printRun >= 0 && data.printRun <= 500000)) &&
+          (!('unitPrice' in data) || (data.unitPrice is int && data.unitPrice >= 0 && data.unitPrice <= 10000)) &&
+          (!('isbn' in data) || (data.isbn is string && data.isbn.size() <= 40)) &&
+          (!('bandrolCode' in data) || (data.bandrolCode is string && data.bandrolCode.size() <= 40)) &&
+          (!('venueBonus' in data) || (data.venueBonus is int && data.venueBonus >= 0 && data.venueBonus <= 50)) &&
+          (!('coverHex' in data) || (data.coverHex is string && data.coverHex.size() <= 12));
+      }
+
+      match /manuscripts/{manuscriptId} {
+        allow get: if isOwner(userId) && isValidId(manuscriptId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(manuscriptId) &&
+          incoming().keys().hasAll(['userId', 'title', 'genre', 'stage', 'publisherMode', 'authorName', 'wordCount', 'quality', 'stageProgress', 'copiesSold', 'totalRevenue', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'genre', 'synopsis', 'chapterText', 'wordCount', 'quality', 'stage', 'stageProgress', 'publisherMode', 'publisherName', 'authorName', 'royaltyRate', 'advanceAmount', 'paperType', 'bindingType', 'printRun', 'unitPrice', 'isbn', 'bandrolCode', 'copiesSold', 'totalRevenue', 'venueBonus', 'coverHex', 'createdAt', 'updatedAt']) &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidManuscript(incoming());
+
+        allow update: if isValidManuscript(incoming()) &&
+          isOwner(userId) &&
+          isValidId(manuscriptId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'genre', 'synopsis', 'chapterText', 'wordCount', 'quality', 'stage',
+            'stageProgress', 'publisherMode', 'publisherName', 'authorName', 'royaltyRate',
+            'advanceAmount', 'paperType', 'bindingType', 'printRun', 'unitPrice', 'isbn',
+            'bandrolCode', 'copiesSold', 'totalRevenue', 'venueBonus', 'coverHex', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(manuscriptId);
+      }
+    }
+
+    // 3. Public non-PII PlayerPresence (online open-world avatars)
+    function isValidPresence(data, targetUid) {
+      return data.userId is string && data.userId == targetUid &&
+        data.penName is string && data.penName.size() >= 1 && data.penName.size() <= 50 &&
+        data.onlineActive is bool &&
+        data.posX is number && data.posX >= -100 && data.posX <= 100 &&
+        data.posZ is number && data.posZ >= -100 && data.posZ <= 100 &&
+        data.facing is number &&
+        data.seatedTyping is bool &&
+        (!('venueName' in data) || (data.venueName is string && data.venueName.size() <= 60)) &&
+        (!('skinTone' in data) || (data.skinTone is string && data.skinTone.size() <= 20)) &&
+        (!('hairStyle' in data) || (data.hairStyle is string && data.hairStyle.size() <= 30)) &&
+        (!('hairColor' in data) || (data.hairColor is string && data.hairColor.size() <= 20)) &&
+        (!('outfitStyle' in data) || (data.outfitStyle is string && data.outfitStyle.size() <= 30)) &&
+        (!('outfitColor' in data) || (data.outfitColor is string && data.outfitColor.size() <= 20)) &&
+        (!('glassesOn' in data) || data.glassesOn is bool) &&
+        (!('spouseName' in data) || (data.spouseName is string && data.spouseName.size() <= 50));
+    }
+
+    match /presence/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && resource.data.onlineActive == true;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'penName', 'onlineActive', 'posX', 'posZ', 'facing', 'seatedTyping', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'penName', 'onlineActive', 'posX', 'posZ', 'facing', 'venueName', 'seatedTyping', 'skinTone', 'hairStyle', 'hairColor', 'outfitStyle', 'outfitColor', 'glassesOn', 'spouseName', 'updatedAt']) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidPresence(incoming(), userId);
+
+      allow update: if isValidPresence(incoming(), userId) &&
+        isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().userId == existing().userId &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'penName', 'onlineActive', 'posX', 'posZ', 'facing', 'venueName',
+          'seatedTyping', 'skinTone', 'hairStyle', 'hairColor', 'outfitStyle',
+          'outfitColor', 'glassesOn', 'spouseName', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    // 4. District public chat messages (channel-scoped)
+    function isValidChatMessage(data) {
+      return data.channelId == 'moda_square' &&
+        data.senderId is string && data.senderId == request.auth.uid &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 50 &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 280 &&
+        data.messageKind in ['CHAT', 'COFFEE', 'PROPOSAL', 'WEDDING', 'LAUNCH'];
+    }
+
+    match /chat_messages/{messageId} {
+      allow get: if isSignedIn() && isValidId(messageId);
+      allow list: if isSignedIn() && resource.data.channelId == 'moda_square';
+
+      allow create: if isSignedIn() &&
+        isValidId(messageId) &&
+        incoming().keys().hasAll(['channelId', 'senderId', 'senderName', 'text', 'messageKind', 'createdAt']) &&
+        incoming().keys().hasOnly(['channelId', 'senderId', 'senderName', 'text', 'messageKind', 'createdAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidChatMessage(incoming());
+
+      allow update, delete: if false;
+    }
+
+    // 5. Social events (friends, coffee gifts, marriage proposals)
+    function isValidSocialEvent(data) {
+      return data.fromUid is string && data.fromUid.size() >= 1 && data.fromUid.size() <= 128 &&
+        data.toUid is string && data.toUid.size() >= 1 && data.toUid.size() <= 128 &&
+        data.fromUid != data.toUid &&
+        data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 50 &&
+        data.toName is string && data.toName.size() >= 1 && data.toName.size() <= 50 &&
+        data.participantUids is list && data.participantUids.size() == 2 &&
+        data.fromUid in data.participantUids &&
+        data.toUid in data.participantUids &&
+        data.eventType in ['FRIEND_REQUEST', 'COFFEE_GIFT', 'MARRIAGE_PROPOSAL'] &&
+        data.status in ['PENDING', 'ACCEPTED', 'DECLINED'] &&
+        (!('ringName' in data) || (data.ringName is string && data.ringName.size() <= 60)) &&
+        (!('venueName' in data) || (data.venueName is string && data.venueName.size() <= 60)) &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 200));
+    }
+
+    match /social_events/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && request.auth.uid in existing().participantUids;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participantUids;
+
+      allow create: if isSignedIn() &&
+        isValidId(eventId) &&
+        incoming().fromUid == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        incoming().keys().hasAll(['fromUid', 'fromName', 'toUid', 'toName', 'participantUids', 'eventType', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['fromUid', 'fromName', 'toUid', 'toName', 'participantUids', 'eventType', 'status', 'ringName', 'venueName', 'note', 'createdAt', 'updatedAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidSocialEvent(incoming());
+
+      allow update: if isValidSocialEvent(incoming()) &&
+        isSignedIn() &&
+        isValidId(eventId) &&
+        existing().status == 'PENDING' &&
+        request.auth.uid == existing().toUid &&
+        incoming().fromUid == existing().fromUid &&
+        incoming().toUid == existing().toUid &&
+        incoming().eventType == existing().eventType &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().status in ['ACCEPTED', 'DECLINED'] &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(eventId) && request.auth.uid in existing().participantUids;
+    }
+
+    // 6. Online bookstore showcase
+    function isValidShowcaseBook(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+        data.publisherName is string && data.publisherName.size() >= 1 && data.publisherName.size() <= 80 &&
+        data.genre is string && data.genre.size() >= 1 && data.genre.size() <= 40 &&
+        data.quality is int && data.quality >= 0 && data.quality <= 100 &&
+        data.unitPrice is int && data.unitPrice >= 0 && data.unitPrice <= 10000 &&
+        data.copiesSold is int && data.copiesSold >= 0 &&
+        data.listedActive is bool &&
+        (!('synopsis' in data) || (data.synopsis is string && data.synopsis.size() <= 500)) &&
+        (!('isbn' in data) || (data.isbn is string && data.isbn.size() <= 40)) &&
+        (!('coverHex' in data) || (data.coverHex is string && data.coverHex.size() <= 12));
+    }
+
+    match /showcase_books/{bookId} {
+      allow get: if isSignedIn() && isValidId(bookId);
+      allow list: if isSignedIn() && resource.data.listedActive == true;
+
+      allow create: if isSignedIn() &&
+        isValidId(bookId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'title', 'authorName', 'publisherName', 'genre', 'quality', 'unitPrice', 'copiesSold', 'listedActive', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'title', 'authorName', 'publisherName', 'genre', 'synopsis', 'isbn', 'quality', 'unitPrice', 'copiesSold', 'listedActive', 'coverHex', 'createdAt', 'updatedAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidShowcaseBook(incoming());
+
+      allow update: if isValidShowcaseBook(incoming()) &&
+        isSignedIn() &&
+        isValidId(bookId) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'synopsis', 'unitPrice', 'copiesSold', 'listedActive', 'coverHex', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(bookId) && existing().userId == request.auth.uid;
+    }
+  }
+}
