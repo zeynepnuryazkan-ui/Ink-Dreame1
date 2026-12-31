@@ -367,24 +367,24 @@ fun resolveWallCollision(
         }
     }
 
-    // 3. Final safety check: ensure (resolvedX, resolvedZ) is not inside any solid wall
+    // 3. Sliding escape buffer if stuck
     for (w in solidWalls) {
         val (wx, wz) = wallEdgeWorldCenter(w.gridX, w.gridZ, w.orientation)
         if (w.orientation == WallOrientation.NORTH) {
             val xMin = wx - halfTile
             val xMax = wx + halfTile
-            val zMin = wz - halfThick + 0.01f
-            val zMax = wz + halfThick - 0.01f
+            val zMin = wz - halfThick
+            val zMax = wz + halfThick
             if (resolvedX in xMin..xMax && resolvedZ in zMin..zMax) {
-                resolvedZ = if (oldZ < wz) wz - halfThick else wz + halfThick
+                resolvedZ = if (oldZ < wz) wz - halfThick - 0.04f else wz + halfThick + 0.04f
             }
         } else {
             val zMin = wz - halfTile
             val zMax = wz + halfTile
-            val xMin = wx - halfThick + 0.01f
-            val xMax = wx + halfThick - 0.01f
+            val xMin = wx - halfThick
+            val xMax = wx + halfThick
             if (resolvedX in xMin..xMax && resolvedZ in zMin..zMax) {
-                resolvedX = if (oldX < wx) wx - halfThick else wx + halfThick
+                resolvedX = if (oldX < wx) wx - halfThick - 0.04f else wx + halfThick + 0.04f
             }
         }
     }
