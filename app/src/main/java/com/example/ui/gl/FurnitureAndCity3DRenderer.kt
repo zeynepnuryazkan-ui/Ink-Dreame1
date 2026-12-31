@@ -56,10 +56,10 @@ class FurnitureAndCity3DRenderer(
         cats: List<StreetCatState>,
         timeSec: Float
     ) {
-        // Expansive Istanbul peninsula ground terrain
+        // Expansive Istanbul peninsula ground terrain (ends cleanly at beach shoreline z = 21.5)
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(0f, -0.30f, -14f, sx = 158f, sy = 0.5f, sz = 104f),
+            shader.buildModelMatrix(0f, -0.30f, -19.5f, sx = 158f, sy = 0.5f, sz = 82f),
             grassCol, specular = 0.02f
         )
 
@@ -77,15 +77,15 @@ class FurnitureAndCity3DRenderer(
             )
         }
 
-        // Golden beach & Marmara sea at south (+Z > 15)
+        // Golden beach & Marmara sea south of coastal venues (+Z > 20.5)
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(0f, -0.14f, 16.5f, sx = 160f, sy = 0.25f, sz = 4.6f),
+            shader.buildModelMatrix(0f, -0.14f, 22.8f, sx = 160f, sy = 0.25f, sz = 4.6f),
             sandCol, specular = 0.04f
         )
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(0f, -0.35f, 42f, sx = 190f, sy = 0.4f, sz = 54f),
+            shader.buildModelMatrix(0f, -0.35f, 50f, sx = 190f, sy = 0.4f, sz = 52f),
             seaCol, specular = 0.65f
         )
 
@@ -108,11 +108,11 @@ class FurnitureAndCity3DRenderer(
             shader.buildModelMatrix(0f, -0.02f, -24.5f, sx = 128f, sy = 0.08f, sz = 4.0f),
             roadCol, specular = 0.12f
         )
-        // Cross avenues linking all districts north-south
-        for (ax in floatArrayOf(-32.5f, -10.5f, 10.5f, 34.0f)) {
+        // Cross avenues linking all districts north-south (strictly outside home lot & buildings, ending at Sahil Caddesi z=12.9)
+        for (ax in floatArrayOf(-45.5f, -11.4f, 11.4f, 35.8f)) {
             shader.drawMesh(
                 meshes.cube, vpMatrix,
-                shader.buildModelMatrix(ax, -0.02f, -11f, sx = 3.8f, sy = 0.08f, sz = 62f),
+                shader.buildModelMatrix(ax, -0.02f, -10.8f, sx = 3.8f, sy = 0.08f, sz = 47.4f),
                 roadCol, specular = 0.12f
             )
         }
@@ -157,13 +157,13 @@ class FurnitureAndCity3DRenderer(
             drawVenueBuilding(vpMatrix, venue, timeSec)
         }
 
-        // Neighborhood Palm, Plane & Park Trees across Istanbul
+        // Neighborhood Palm, Plane & Park Trees across Istanbul (kept clear of roads & buildings)
         val treeSpots = arrayOf(
-            -11.2f to 7.8f, 11.2f to 7.8f, -14.5f to 7.8f, 14.5f to 7.8f,
-            -21.5f to 13.0f, -13.0f to 15.0f, 12.5f to 15.0f, -22.5f to -11.0f,
-            23.0f to -11.0f, -6.5f to -8.5f, 6.5f to -8.5f, -35.5f to 13.0f,
-            34.5f to 13.5f, -14.5f to -28.0f, 12.0f to -28.5f, -34.5f to -28.5f,
-            34.5f to -28.5f, -45.5f to -13.0f, 39.0f to -13.0f
+            -8.8f to 7.6f, 8.8f to 7.6f, -14.8f to 7.8f, 14.8f to 7.8f,
+            -23.6f to 16.5f, -13.6f to 17.5f, 13.6f to 17.5f, -23.0f to -13.5f,
+            23.4f to -13.5f, -6.8f to -8.0f, 6.8f to -8.0f, -35.5f to 16.8f,
+            34.8f to 16.8f, -14.5f to -28.0f, 12.0f to -28.5f, -34.5f to -28.5f,
+            34.5f to -28.5f, -49.2f to -13.0f, 40.5f to -13.0f
         )
         for ((idx, pos) in treeSpots.withIndex()) {
             drawTree(vpMatrix, pos.first, pos.second, isPalm = idx % 3 == 0, sway = sin(timeSec * 1.3f + idx) * 2.2f)

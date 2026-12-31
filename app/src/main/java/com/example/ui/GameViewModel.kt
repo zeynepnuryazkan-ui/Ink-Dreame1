@@ -375,16 +375,17 @@ class GameViewModel(
     val toast = _toast.asStateFlow()
 
     // Continuous Istanbul Traffic: Taxis, Cars, Nostalgic Kadıköy–Moda Tram & 2 Bosphorus Ferries
+    // All road/rail lanes are strictly outside HOME_LOT (X ∈ [-8.25, 8.25], Z ∈ [-6.6, 6.6]) and all venues.
     val vehicles = listOf(
-        VehicleState(1, VehicleKind.TAXI, -36f, 10.0f, -62f, 62f, 1f, 8.2f, "#F2BE22"),
-        VehicleState(2, VehicleKind.CAR, 8f, 10.0f, -62f, 62f, 1f, 9.6f, "#F4F5F7"),
+        VehicleState(1, VehicleKind.TAXI, -36f, 9.6f, -62f, 62f, 1f, 8.2f, "#F2BE22"),
+        VehicleState(2, VehicleKind.CAR, 8f, 9.6f, -62f, 62f, 1f, 9.6f, "#F4F5F7"),
         VehicleState(3, VehicleKind.CAR, 32f, -24.5f, -62f, 62f, -1f, 8.8f, "#C83E3B"),
         VehicleState(4, VehicleKind.TAXI, -12f, -10.8f, -62f, 62f, -1f, 9.2f, "#F2BE22"),
-        VehicleState(5, VehicleKind.CAR, -10.5f, -14f, -40f, 16f, 1f, 7.6f, "#2F6E7E", axisZ = true),
-        VehicleState(6, VehicleKind.CAR, 10.5f, 12f, -40f, 16f, -1f, 8.4f, "#EAECEF", axisZ = true),
+        VehicleState(5, VehicleKind.CAR, -11.4f, -14f, -33.5f, 10.2f, 1f, 7.6f, "#2F6E7E", axisZ = true),
+        VehicleState(6, VehicleKind.CAR, 11.4f, 6f, -33.5f, 10.2f, -1f, 8.4f, "#EAECEF", axisZ = true),
         VehicleState(7, VehicleKind.TRAM, -18f, 11.7f, -60f, 60f, 1f, 5.4f, "#B8292F"),
-        VehicleState(8, VehicleKind.FERRY, -22f, 31f, -68f, 68f, 1f, 3.6f, "#FAF6EE"),
-        VehicleState(9, VehicleKind.FERRY, 28f, 41f, -68f, 68f, -1f, 4.1f, "#EBF2F5")
+        VehicleState(8, VehicleKind.FERRY, -22f, 34.0f, -68f, 68f, 1f, 3.6f, "#FAF6EE"),
+        VehicleState(9, VehicleKind.FERRY, 28f, 44.0f, -68f, 68f, -1f, 4.1f, "#EBF2F5")
     )
 
     private var joystickX = 0f
@@ -478,14 +479,20 @@ class GameViewModel(
                 // Vehicles & Autonomous NPC Daily Routines
                 if (speedMul > 0f) {
                     for (v in vehicles) {
+                        var nextX = v.x
+                        var nextZ = v.z
                         if (v.axisZ) {
-                            v.z += v.dir * v.speed * simDt
-                            if (v.dir > 0f && v.z > v.maxPos) v.z = v.minPos
-                            if (v.dir < 0f && v.z < v.minPos) v.z = v.maxPos
+                            nextZ += v.dir * v.speed * simDt
+                            if (v.dir > 0f && nextZ > v.maxPos) nextZ = v.minPos
+                            if (v.dir < 0f && nextZ < v.minPos) nextZ = v.maxPos
                         } else {
-                            v.x += v.dir * v.speed * simDt
-                            if (v.dir > 0f && v.x > v.maxPos) v.x = v.minPos
-                            if (v.dir < 0f && v.x < v.minPos) v.x = v.maxPos
+                            nextX += v.dir * v.speed * simDt
+                            if (v.dir > 0f && nextX > v.maxPos) nextX = v.minPos
+                            if (v.dir < 0f && nextX < v.minPos) nextX = v.maxPos
+                        }
+                        if (!isVehicleBlockedByStructure(nextX, nextZ, v)) {
+                            v.x = nextX
+                            v.z = nextZ
                         }
                     }
                     stepAutonomousNpcs(simDt)
@@ -563,7 +570,7 @@ class GameViewModel(
                     if (mag > 0.08f) {
                         val moveSpeed = (if (_isSprinting.value) 7.4f else 4.2f) * speedMul.coerceAtLeast(1f)
                         val rawNextX = (_playerX.value + worldMx * moveSpeed * rawDt).coerceIn(-56f, 56f)
-                        val rawNextZ = (_playerZ.value + worldMz * moveSpeed * rawDt).coerceIn(-40f, 24f)
+                        val rawNextZ = (_playerZ.value + worldMz * moveSpeed * rawDt).coerceIn(-40f, 29f)
                         val (resolvedX, resolvedZ) = resolveWallCollision(
                             oldX = _playerX.value,
                             oldZ = _playerZ.value,
@@ -580,7 +587,7 @@ class GameViewModel(
                                 val nudgeX = _playerX.value - worldMz * 0.55f
                                 val nudgeZ = _playerZ.value + worldMx * 0.55f
                                 _playerX.value = nudgeX.coerceIn(-56f, 56f)
-                                _playerZ.value = nudgeZ.coerceIn(-40f, 24f)
+                                _playerZ.value = nudgeZ.coerceIn(-40f, 29f)
                                 playerStuckTimer = 0f
                             }
                         } else {
@@ -979,7 +986,7 @@ class GameViewModel(
                 pendingFurnitureUse = null
                 pendingSimInteract = null
                 pendingVenueInteract = null
-                setPlayerWalkDestination(result.x.coerceIn(-55f, 55f), result.z.coerceIn(-39f, 23f))
+                setPlayerWalkDestination(result.x.coerceIn(-55f, 55f), result.z.coerceIn(-39f, 28f))
             }
             else -> Unit
         }
@@ -2769,6 +2776,27 @@ class GameViewModel(
         isSigningOut = true
         cloudSyncJob?.cancel()
         cloudSyncJob = null
+    }
+
+    private fun isVehicleBlockedByStructure(nx: Float, nz: Float, v: VehicleState): Boolean {
+        if (v.kind == VehicleKind.FERRY) return false
+        val halfX = if (v.axisZ) 0.85f else if (v.kind == VehicleKind.TRAM) 2.65f else 1.45f
+        val halfZ = if (v.axisZ) 1.45f else 0.85f
+        // Protect home lot & yard (X ∈ [-8.85, 8.85], Z ∈ [-7.2, 7.2])
+        if (nx + halfX > -8.85f && nx - halfX < 8.85f && nz + halfZ > -7.2f && nz - halfZ < 7.2f) {
+            return true
+        }
+        // Protect every city venue building footprint
+        for (venue in DistrictVenue.entries) {
+            val vw = venue.width * 0.5f + 0.15f
+            val vd = venue.depth * 0.5f + 0.15f
+            if (nx + halfX > venue.x - vw && nx - halfX < venue.x + vw &&
+                nz + halfZ > venue.z - vd && nz - halfZ < venue.z + vd
+            ) {
+                return true
+            }
+        }
+        return false
     }
 
     private fun nearestDistrictVenueName(): String {

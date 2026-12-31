@@ -408,18 +408,18 @@ enum class DistrictVenue(
     val isPublisher: Boolean = false,
     val publisherHouseName: String = ""
 ) {
-    CAFE("Moda Kafe", "Kahve, kruvasan & sosyalleşme", -16.5f, -15.5f, 7.6f, 6.2f, 4.8f, "#A84A35", "#F3E8D4", "Kadıköy–Moda"),
-    TEA_GARDEN("Moda Çay Bahçesi", "Semaver çayı, deniz havası & ilham", -18.5f, 13.5f, 8.6f, 6.4f, 1.4f, "#2F6E7E", "#EFE6D2", "Kadıköy Sahil"),
-    PARK("Sahil Parkı", "Yürüyüş, koşu & temiz hava", -28.0f, 13.8f, 8.4f, 6.8f, 2.2f, "#4F6F61", "#DCE8D5", "Kadıköy Sahil"),
-    BOOKSTORE("Sahaflar & Kütüphane", "Nadir kitaplar & +%25 yazı bonusu", -26.5f, -15.5f, 7.8f, 6.4f, 5.4f, "#3A5A6B", "#ECE5D5", "Cağaloğlu"),
-    OFFICE("Kariyer Merkezi", "İşe git, toplantı & terfi", 17.5f, -15.5f, 8.4f, 6.8f, 9.2f, "#2F4E68", "#E3E7EC", "Merkez Bulvar"),
-    MARKET("Tasarım & Kuyumcu", "Yüzük, hediye & taze gıda", 17.5f, 12.8f, 7.4f, 6.0f, 5.2f, "#C99A4E", "#F5EFE2", "Bahariye"),
-    PIER("Marmara İskelesi", "Vapur, gün batımı & evlilik teklifi", 0.0f, 22.0f, 6.6f, 9.2f, 0.8f, "#8A6240", "#A67C52", "Marmara Kıyısı"),
-    PUB_MODA_CIZGI("Moda Çizgi Yayınları", "Yayınevi · Modern Şehir Edebiyatı", 28.0f, 12.8f, 7.8f, 6.2f, 6.0f, "#A84A35", "#F4ECE0", "Kadıköy–Moda", true, "Moda Çizgi Yayınları"),
-    PUB_ANADOLU("Anadolu Kültür", "Yayınevi · Şiir, Deneme & Felsefe", -38.0f, -15.5f, 8.2f, 6.8f, 6.8f, "#4F6F61", "#EDE6D8", "Cağaloğlu / Babıâli", true, "Anadolu Kültür"),
-    PUB_PERA("Pera Edebiyat", "Yayınevi · Çağdaş Roman & Öykü", -24.0f, -31.0f, 8.6f, 7.2f, 8.4f, "#7C3E4F", "#F2E9DF", "Beyoğlu / Pera", true, "Pera Edebiyat"),
-    PUB_BOSPHORUS("Bosphorus Kitap", "Yayınevi · Tarihi Kurgu & Anı", 28.0f, -15.5f, 8.4f, 6.8f, 7.8f, "#2F6E7E", "#E7ECF0", "Karaköy / Galata", true, "Bosphorus Kitap"),
-    PUB_MARMARA("Marmara Prestige", "Yayınevi · Çok Satan & Çeviri", 22.0f, -31.0f, 9.2f, 7.4f, 10.6f, "#1B2A38", "#EFE8D6", "Beşiktaş / Boğaz", true, "Marmara Prestige")
+    CAFE("Moda Kafe", "Kahve, kruvasan & sosyalleşme", -18.2f, -16.8f, 7.6f, 6.0f, 4.8f, "#A84A35", "#F3E8D4", "Kadıköy–Moda"),
+    TEA_GARDEN("Moda Çay Bahçesi", "Semaver çayı, deniz havası & ilham", -18.5f, 16.8f, 8.2f, 5.6f, 1.4f, "#2F6E7E", "#EFE6D2", "Kadıköy Sahil"),
+    PARK("Sahil Parkı", "Yürüyüş, koşu & temiz hava", -28.6f, 16.9f, 8.2f, 5.8f, 2.2f, "#4F6F61", "#DCE8D5", "Kadıköy Sahil"),
+    BOOKSTORE("Sahaflar & Kütüphane", "Nadir kitaplar & +%25 yazı bonusu", -28.2f, -16.8f, 7.8f, 6.2f, 5.4f, "#3A5A6B", "#ECE5D5", "Cağaloğlu"),
+    OFFICE("Kariyer Merkezi", "İşe git, toplantı & terfi", 18.2f, -17.0f, 7.8f, 6.4f, 9.2f, "#2F4E68", "#E3E7EC", "Merkez Bulvar"),
+    MARKET("Tasarım & Kuyumcu", "Yüzük, hediye & taze gıda", 18.2f, 16.6f, 7.2f, 5.4f, 5.2f, "#C99A4E", "#F5EFE2", "Bahariye"),
+    PIER("Marmara İskelesi", "Vapur, gün batımı & evlilik teklifi", 0.0f, 25.8f, 6.6f, 9.2f, 0.8f, "#8A6240", "#A67C52", "Marmara Kıyısı"),
+    PUB_MODA_CIZGI("Moda Çizgi Yayınları", "Yayınevi · Modern Şehir Edebiyatı", 28.5f, 16.7f, 7.4f, 5.6f, 6.0f, "#A84A35", "#F4ECE0", "Kadıköy–Moda", true, "Moda Çizgi Yayınları"),
+    PUB_ANADOLU("Anadolu Kültür", "Yayınevi · Şiir, Deneme & Felsefe", -38.8f, -17.0f, 7.8f, 6.4f, 6.8f, "#4F6F61", "#EDE6D8", "Cağaloğlu / Babıâli", true, "Anadolu Kültür"),
+    PUB_PERA("Pera Edebiyat", "Yayınevi · Çağdaş Roman & Öykü", -24.0f, -31.0f, 8.6f, 6.8f, 8.4f, "#7C3E4F", "#F2E9DF", "Beyoğlu / Pera", true, "Pera Edebiyat"),
+    PUB_BOSPHORUS("Bosphorus Kitap", "Yayınevi · Tarihi Kurgu & Anı", 28.5f, -17.0f, 7.8f, 6.4f, 7.8f, "#2F6E7E", "#E7ECF0", "Karaköy / Galata", true, "Bosphorus Kitap"),
+    PUB_MARMARA("Marmara Prestige", "Yayınevi · Çok Satan & Çeviri", 22.0f, -31.0f, 9.0f, 7.0f, 10.6f, "#1B2A38", "#EFE8D6", "Beşiktaş / Boğaz", true, "Marmara Prestige")
 }
 
 // Compatibility alias for existing panels referencing VenueId/IstanbulDistrict
