@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.RotateLeft
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.ZoomIn
@@ -187,21 +188,117 @@ fun GameWorldScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Minimal Top-Bar Controls leaving 80%+ of screen open for the 3D scene
+        // Responsive Two-Row Top-Bar Controls (prevents buttons from ever being squished on portrait phones)
         if (activePanel == ActivePanel.NONE) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Top-Left: Sprint toggle, Istanbul Map, Writing Desk (live) or Home info (build)
+                // Row 1: Primary World Entry Points + Sign-out
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 6.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (!isBuildMode) {
+                            Surface(
+                                onClick = { viewModel.openPanel(ActivePanel.WORLD_MAP) },
+                                shape = RoundedCornerShape(50),
+                                color = InkNavy.copy(alpha = 0.94f),
+                                border = BorderStroke(1.2.dp, BrassGold),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("top_bar_istanbul_map_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.Map, contentDescription = "İstanbul Haritası", tint = BrassGold, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("İstanbul", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            Surface(
+                                onClick = { viewModel.openPanel(ActivePanel.PUBLISHING) },
+                                shape = RoundedCornerShape(50),
+                                color = InkNavyDeep.copy(alpha = 0.92f),
+                                border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.7f)),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("top_bar_publishing_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.MenuBook, contentDescription = "Yayıncılık ve Dosyalar", tint = BrassGold, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("Yayıncılık", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            Surface(
+                                onClick = { viewModel.openWritingDesk(com.example.data.model.VenueId.STUDIO, null) },
+                                shape = RoundedCornerShape(50),
+                                color = Terracotta,
+                                border = BorderStroke(1.dp, BrassGold),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("top_bar_writing_desk_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.AutoStories, contentDescription = "Yazı Masası", tint = ParchmentLight, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("Yazı Masası", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = InkNavyDeep.copy(alpha = 0.86f),
+                                border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.6f)),
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Row(modifier = Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.Home, contentDescription = null, tint = BrassGold, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Ev İnşası · 360° Döndür", style = MaterialTheme.typography.labelMedium, color = ParchmentLight)
+                                }
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = InkNavyDeep.copy(alpha = 0.82f),
+                        border = BorderStroke(1.dp, ParchmentBorder.copy(alpha = 0.35f))
+                    ) {
+                        IconButton(onClick = onSignOut, modifier = Modifier.testTag("sign_out_button")) {
+                            Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "Çıkış", tint = ParchmentLight, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+
+                // Row 2: Movement, Wall Cutaway & Camera Controls
                 Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 6.dp)
+                        .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -217,70 +314,16 @@ fun GameWorldScreen(
                                 .testTag("sprint_toggle_button")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.AutoMirrored.Rounded.DirectionsRun, contentDescription = "Koş", tint = ParchmentLight, modifier = Modifier.size(18.dp))
+                                Icon(Icons.AutoMirrored.Rounded.DirectionsRun, contentDescription = "Koş", tint = ParchmentLight, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(if (isSprinting) "Koşuyor" else "Yürü / Koş", style = MaterialTheme.typography.labelMedium, color = ParchmentLight)
-                            }
-                        }
-
-                        Surface(
-                            onClick = { viewModel.openPanel(ActivePanel.WORLD_MAP) },
-                            shape = RoundedCornerShape(50),
-                            color = InkNavy.copy(alpha = 0.90f),
-                            border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.75f)),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("top_bar_istanbul_map_button")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Rounded.Map, contentDescription = "İstanbul Haritası", tint = BrassGold, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("İstanbul", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
-                            }
-                        }
-
-                        Surface(
-                            onClick = { viewModel.openWritingDesk(com.example.data.model.VenueId.STUDIO, null) },
-                            shape = RoundedCornerShape(50),
-                            color = Terracotta,
-                            border = BorderStroke(1.dp, BrassGold),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("top_bar_writing_desk_button")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Rounded.AutoStories, contentDescription = "Yazı Masası", tint = ParchmentLight, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Yazı Masası", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    } else {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = InkNavyDeep.copy(alpha = 0.86f),
-                            border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.6f)),
-                            modifier = Modifier.height(48.dp)
-                        ) {
-                            Row(modifier = Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Home, contentDescription = null, tint = BrassGold, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Ev İnşası · 360° Döndür", style = MaterialTheme.typography.labelMedium, color = ParchmentLight)
+                                Text(if (isSprinting) "Koşuyor" else "Yürü / Koş", style = MaterialTheme.typography.labelSmall, color = ParchmentLight)
                             }
                         }
                     }
-                }
 
-                // Top-Right: Wall Cutaway + Camera Orbit/Zoom + Sign-out
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         onClick = viewModel::cycleWallVisibility,
                         shape = RoundedCornerShape(50),
@@ -315,16 +358,6 @@ fun GameWorldScreen(
                             IconButton(onClick = { viewModel.adjustZoom(-0.22f) }) {
                                 Icon(Icons.Rounded.ZoomOut, contentDescription = "Uzaklaş", tint = ParchmentLight, modifier = Modifier.size(18.dp))
                             }
-                        }
-                    }
-
-                    Surface(
-                        shape = CircleShape,
-                        color = InkNavyDeep.copy(alpha = 0.78f),
-                        border = BorderStroke(1.dp, ParchmentBorder.copy(alpha = 0.35f))
-                    ) {
-                        IconButton(onClick = onSignOut, modifier = Modifier.testTag("sign_out_button")) {
-                            Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "Çıkış", tint = ParchmentLight, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -437,7 +470,7 @@ fun GameWorldScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(top = 66.dp, start = 20.dp, end = 20.dp)
+                .padding(top = 118.dp, start = 20.dp, end = 20.dp)
         ) {
             toast?.let { t ->
                 Surface(
