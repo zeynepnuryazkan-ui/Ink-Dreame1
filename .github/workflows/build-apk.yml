@@ -76,15 +76,25 @@ jobs:
             --no-daemon \
             --no-configuration-cache \
             --max-workers=2 \
-            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8" \
             2>&1 | tee /tmp/gradle.log; then
-            echo "=== ERROR SUMMARY ==="
-            grep -E "FAILURE:|What went wrong:|^\* |> |^e: |ERROR:|Caused by:|OutOfMemoryError" /tmp/gradle.log | head -n 40 | while IFS= read -r line; do
+            echo "=== REAL ERROR SUMMARY ==="
+            grep -E "^FAILURE:|^\* What went wrong:|^\* Exception is:|Execution failed for task|^> (Could not|A problem|Failed|Compilation error)|^e: |ERROR:|Caused by:|OutOfMemoryError" /tmp/gradle.log | tail -n 30 | while IFS= read -r line; do
               echo "::error::$line"
             done
+            echo "=== LAST 60 LOG LINES ==="
+            tail -n 60 /tmp/gradle.log
             echo "=== END ERROR SUMMARY ==="
             exit 1
           fi
+
+      - name: Upload Gradle error log
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: gradle-error-log
+          path: /tmp/gradle.log
+          if-no-files-found: ignore
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v6
