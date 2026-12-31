@@ -177,15 +177,37 @@ fun SocialSheet(
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Column(modifier = Modifier.padding(12.dp)) {
-                                            Text(
-                                                text = msg.senderName,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = when {
-                                                    isSpecial -> RoseWedding
-                                                    isMe -> BrassGold
-                                                    else -> Terracotta
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = msg.senderName,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = when {
+                                                        isSpecial -> RoseWedding
+                                                        isMe -> BrassGold
+                                                        else -> Terracotta
+                                                    }
+                                                )
+                                                if (msg.senderPlatform.isNotBlank()) {
+                                                    Surface(
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        color = if (msg.senderPlatform == "ANDROID") ModaSage.copy(alpha = 0.22f) else MarmaraTeal.copy(alpha = 0.22f)
+                                                    ) {
+                                                        Text(
+                                                            text = when (msg.senderPlatform) {
+                                                                "WEB" -> "Web/iPhone"
+                                                                "IOS" -> "iOS"
+                                                                else -> "APK"
+                                                            },
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = if (isMe && !isSpecial) ParchmentLight else InkNavy,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
+                                                    }
                                                 }
-                                            )
+                                            }
                                             Spacer(modifier = Modifier.height(2.dp))
                                             Text(
                                                 text = msg.text,
@@ -274,11 +296,33 @@ fun SocialSheet(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Column {
-                                                Text(
-                                                    text = if (player.spouseName.isNotBlank()) "${player.penName} ♥" else player.penName,
-                                                    style = MaterialTheme.typography.titleLarge,
-                                                    color = InkNavy
-                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = if (player.spouseName.isNotBlank()) "${player.penName} ♥" else player.penName,
+                                                        style = MaterialTheme.typography.titleLarge,
+                                                        color = InkNavy
+                                                    )
+                                                    if (player.platform.isNotBlank()) {
+                                                        Surface(
+                                                            shape = RoundedCornerShape(6.dp),
+                                                            color = if (player.platform == "ANDROID") ModaSage.copy(alpha = 0.2f) else MarmaraTeal.copy(alpha = 0.2f)
+                                                        ) {
+                                                            Text(
+                                                                text = when (player.platform) {
+                                                                    "WEB" -> "Web/iPhone"
+                                                                    "IOS" -> "iOS"
+                                                                    else -> "APK"
+                                                                },
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = InkNavy,
+                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                                 Text(
                                                     text = "${player.venueName}${if (player.seatedTyping) " · Yazı yazıyor" else ""}",
                                                     style = MaterialTheme.typography.labelMedium,

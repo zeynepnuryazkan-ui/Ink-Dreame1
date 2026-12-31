@@ -64,14 +64,19 @@ import com.example.data.model.doesLineCrossBox
 import com.example.data.model.homeGridToWorld
 import com.example.data.model.isInsideHouse
 import com.example.data.model.resolveWallCollision
+import com.example.data.remote.CloudMultiplayerRepository
 import com.example.ui.gl.RayPickResult
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -124,8 +129,16 @@ enum class SimInteraction(val label: String) {
 
 class GameViewModel(
     private val repository: LocalInkDreamsRepository,
-    val currentUserId: String
+    val currentUserId: String,
+    private val cloudRepository: CloudMultiplayerRepository? = null
 ) : ViewModel() {
+
+    private var isSigningOut = false
+    private var lastCloudPresenceSyncMs = 0L
+    private var lastCloudProfileSyncMs = 0L
+    private var lastCloudPosX = Float.NaN
+    private var lastCloudPosZ = Float.NaN
+    private var cloudSyncJob: Job? = null
 
     val profileState: StateFlow<ProfileUiState> = repository.observeProfile(currentUserId)
         .map<PlayerProfile?, ProfileUiState> { profile ->
@@ -159,11 +172,57 @@ class GameViewModel(
         .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    val onlinePlayers: StateFlow<List<PlayerPresence>> = repository.observeOnlinePresence()
+    private val remotePlayersFlow = (cloudRepository?.observeOnlinePlayers() ?: flowOf(emptyList()))
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            Log.w(TAG, "Cloud presence stream warning", firestoreError ?: error)
+            emit(emptyList())
+        }
+
+    private val remoteChatFlow = (cloudRepository?.observeChatMessages() ?: flowOf(emptyList()))
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            Log.w(TAG, "Cloud chat stream warning", firestoreError ?: error)
+            emit(emptyList())
+        }
+
+    private val remoteShowcaseFlow = (cloudRepository?.observeShowcaseBooks() ?: flowOf(emptyList()))
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            Log.w(TAG, "Cloud showcase stream warning", firestoreError ?: error)
+            emit(emptyList())
+        }
+
+    val onlinePlayers: StateFlow<List<PlayerPresence>> = combine(
+        repository.observeOnlinePresence(),
+        remotePlayersFlow
+    ) { local, remote ->
+        val merged = LinkedHashMap<String, PlayerPresence>()
+        remote.forEach { if (it.userId.isNotBlank()) merged[it.userId] = it }
+        local.forEach { if (it.userId.isNotBlank() && !merged.containsKey(it.userId)) merged[it.userId] = it }
+        merged.values.toList()
+    }
         .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    val chatMessages: StateFlow<List<ChatMessage>> = repository.observeChatMessages()
+    val chatMessages: StateFlow<List<ChatMessage>> = combine(
+        repository.observeChatMessages(),
+        remoteChatFlow
+    ) { local, remote ->
+        val merged = LinkedHashMap<String, ChatMessage>()
+        local.forEach { merged[it.id] = it }
+        remote.forEach { merged[it.id] = it }
+        merged.values.sortedBy { it.createdAtMs }.takeLast(60)
+    }
         .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
@@ -171,7 +230,15 @@ class GameViewModel(
         .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    val showcaseBooks: StateFlow<List<ShowcaseBook>> = repository.observeShowcaseBooks()
+    val showcaseBooks: StateFlow<List<ShowcaseBook>> = combine(
+        repository.observeShowcaseBooks(),
+        remoteShowcaseFlow
+    ) { local, remote ->
+        val merged = LinkedHashMap<String, ShowcaseBook>()
+        remote.forEach { merged[it.id] = it }
+        local.forEach { if (!merged.containsKey(it.id)) merged[it.id] = it }
+        merged.values.sortedByDescending { it.copiesSold }
+    }
         .catch { e -> if (e is CancellationException) throw e; emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
@@ -428,6 +495,7 @@ class GameViewModel(
                         publishingTickAccum = 0f
                         stepPublishingPipeline()
                     }
+                    syncCloudPresenceIfNeeded(now)
                 }
 
                 // Player Locomotion (Joystick is camera-relative; Auto-Walk target is WORLD-SPACE!)
@@ -2232,6 +2300,7 @@ class GameViewModel(
                 _creatorError.value = it.localizedMessage ?: "Profil oluşturulamadı."
             }.onSuccess {
                 showToast("Yeni hayatına hoş geldin, ${profile.penName}!", "#4F6F61")
+                cloudRepository?.syncUserProfile(profile, _playerX.value, _playerZ.value, _playerFacing.value)
                 repository.createManuscript(
                     Manuscript(
                         userId = currentUserId,
@@ -2295,14 +2364,18 @@ class GameViewModel(
                 repository.createManuscript(
                     current.copy(title = title, chapterText = chapterText, wordCount = wordCount, quality = boostedQuality, venueBonus = venue.qualityBonus, authorName = profile.penName)
                 ).onSuccess { newId ->
-                    _activeManuscript.value = current.copy(id = newId, title = title, chapterText = chapterText, wordCount = wordCount, quality = boostedQuality)
+                    val savedMs = current.copy(id = newId, title = title, chapterText = chapterText, wordCount = wordCount, quality = boostedQuality, venueBonus = venue.qualityBonus, authorName = profile.penName)
+                    _activeManuscript.value = savedMs
+                    cloudRepository?.syncManuscript(savedMs)
                 }
             } else {
                 repository.updateManuscript(
                     current.id,
                     mapOf("title" to title, "chapterText" to chapterText, "wordCount" to wordCount, "quality" to boostedQuality, "venueBonus" to venue.qualityBonus)
                 ).onSuccess {
-                    _activeManuscript.value = current.copy(title = title, chapterText = chapterText, wordCount = wordCount, quality = boostedQuality)
+                    val savedMs = current.copy(title = title, chapterText = chapterText, wordCount = wordCount, quality = boostedQuality, venueBonus = venue.qualityBonus)
+                    _activeManuscript.value = savedMs
+                    cloudRepository?.syncManuscript(savedMs)
                 }
             }
 
@@ -2628,7 +2701,10 @@ class GameViewModel(
                         )
                     )
                 }
-                repository.publishToShowcase(ms.copy(isbn = isbnCode, stage = next.name, copiesSold = initialSales))
+                val publishedMs = ms.copy(isbn = isbnCode, stage = next.name, copiesSold = initialSales)
+                repository.publishToShowcase(publishedMs)
+                cloudRepository?.publishShowcaseBook(publishedMs)
+                cloudRepository?.syncManuscript(publishedMs)
                 showToast("“${ms.title}” kitapçılarda satışta! (+$bookRevenue ₺ ilk telif)", "#C99A4E")
             } else {
                 showToast("“${ms.title}”: ${next.label} aşamasına ilerledi.", "#4F6F61")
@@ -2677,7 +2753,76 @@ class GameViewModel(
     fun sendChat(text: String) {
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
         viewModelScope.launch {
-            repository.sendChatMessage(currentUserId, profile.penName, text, "CHAT")
+            val cloud = cloudRepository
+            if (cloud != null) {
+                val res = cloud.sendChatMessage(profile.penName, text, "CHAT")
+                if (res.isFailure) {
+                    repository.sendChatMessage(currentUserId, profile.penName, text, "CHAT")
+                }
+            } else {
+                repository.sendChatMessage(currentUserId, profile.penName, text, "CHAT")
+            }
+        }
+    }
+
+    fun prepareForSignOut() {
+        isSigningOut = true
+        cloudSyncJob?.cancel()
+        cloudSyncJob = null
+    }
+
+    private fun nearestDistrictVenueName(): String {
+        val px = _playerX.value
+        val pz = _playerZ.value
+        val nearest = DistrictVenue.entries.minByOrNull { hypot(it.x - px, it.z - pz) }
+        return if (nearest != null && hypot(nearest.x - px, nearest.z - pz) <= 18f) {
+            nearest.title
+        } else "Kadıköy · Moda"
+    }
+
+    private fun syncCloudPresenceIfNeeded(nowMs: Long) {
+        val cloud = cloudRepository ?: return
+        if (isSigningOut) return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val px = _playerX.value
+        val pz = _playerZ.value
+        val moved = lastCloudPosX.isNaN() || hypot(px - lastCloudPosX, pz - lastCloudPosZ) >= 0.9f
+        val elapsed = nowMs - lastCloudPresenceSyncMs
+        if (elapsed >= 4500L && (moved || elapsed >= 18_000L)) {
+            lastCloudPresenceSyncMs = nowMs
+            lastCloudPosX = px
+            lastCloudPosZ = pz
+            val facing = _playerFacing.value
+            val venue = nearestDistrictVenueName()
+            val typing = _activePanel.value == ActivePanel.WRITING_DESK
+            cloudSyncJob?.cancel()
+            cloudSyncJob = viewModelScope.launch {
+                cloud.upsertPresence(
+                    PlayerPresence(
+                        id = currentUserId,
+                        userId = currentUserId,
+                        penName = profile.penName,
+                        onlineActive = true,
+                        posX = px.toDouble(),
+                        posZ = pz.toDouble(),
+                        facing = facing.toDouble(),
+                        venueName = venue,
+                        seatedTyping = typing,
+                        skinTone = profile.skinTone,
+                        hairStyle = profile.hairStyle,
+                        hairColor = profile.hairColor,
+                        outfitStyle = profile.outfitStyle,
+                        outfitColor = profile.outfitColor,
+                        glassesOn = profile.glassesOn,
+                        spouseName = profile.spouseName,
+                        platform = CloudMultiplayerRepository.PLATFORM_ANDROID
+                    )
+                )
+                if (nowMs - lastCloudProfileSyncMs >= 45_000L) {
+                    lastCloudProfileSyncMs = nowMs
+                    cloud.syncUserProfile(profile, px, pz, facing)
+                }
+            }
         }
     }
 

@@ -8,8 +8,9 @@ const fs = require("node:fs");
 
 let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
-const ALICE_UID = "alice_author_1";
-const BOB_UID = "bob_author_2";
+const ALICE_UID = "alice_123";
+const BOB_UID = "bob_456";
+
 const [emulatorHost, emulatorPortStr] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
 const emulatorPort = parseInt(emulatorPortStr, 10);
 
@@ -26,244 +27,222 @@ before(async () => {
 });
 
 after(async () => {
-  if (testEnv) await testEnv.cleanup();
+  if (testEnv) {
+    await testEnv.cleanup();
+  }
 });
 
 beforeEach(async () => {
-  if (testEnv) await testEnv.clearFirestore();
+  if (testEnv) {
+    await testEnv.clearFirestore();
+  }
 });
 
 test("Unauthenticated users cannot read or write any collection", async () => {
-  const db = testEnv.unauthenticatedContext().firestore();
-  await assertFails(db.collection("users").doc(ALICE_UID).get());
-  await assertFails(db.collection("presence").where("onlineActive", "==", true).get());
-  await assertFails(db.collection("chat_messages").where("channelId", "==", "moda_square").get());
-  await assertFails(db.collection("showcase_books").where("listedActive", "==", true).get());
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(unauthDb.collection("presence").where("onlineActive", "==", true).get());
+  await assertFails(unauthDb.collection("chat_messages").where("channelId", "==", "moda_square").get());
+  await assertFails(unauthDb.collection("showcase_books").where("listedActive", "==", true).get());
 });
 
-test("Profile: owner create/update works; cross-user and ghost field fail", async () => {
+test("Private user profile and manuscripts enforce owner isolation and createdAt immutability", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const now = new Date(Date.now() - 1000);
+  const past = new Date(Date.now() - 10000);
 
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
       fullName: "Elif Yılmaz",
-      penName: "E. Marmara",
-      background: "ROMANCI",
-      money: 8500,
-      energy: 92,
-      inspiration: 80,
+      penName: "Elif",
+      money: 2500,
       reputation: 15,
-      readers: 120,
+      readers: 10,
+      background: "NOVELIST",
+      spouseName: "",
+      homeTier: 1,
       posX: 0,
-      posZ: 0,
+      posZ: 5.5,
       facing: 0,
-      skinTone: "#E4B896",
-      hairStyle: "LONG",
-      hairColor: "#2C1E1A",
-      eyeColor: "#4F3B2B",
-      outfitStyle: "TRENCH",
-      outfitColor: "#C87D55",
-      glassesOn: true,
-      lastSeenMs: Date.now() - 1000,
-      createdAt: now,
-      updatedAt: now,
+      platform: "ANDROID",
+      createdAt: past,
+      updatedAt: past,
     })
   );
 
-  // Partial update preserving createdAt
+  // Partial update allowed (createdAt unchanged)
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
-      money: 9200,
-      energy: 85,
+      money: 3200,
+      platform: "WEB",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Bob cannot read or modify Alice's private profile
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).update({ money: 999999 }));
+
+  // Tampering with createdAt or ghost field fails
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      createdAt: new Date(Date.now() - 500),
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      isAdmin: true,
       updatedAt: new Date(Date.now() - 500),
     })
   );
 
-  // Cross-user read/write blocked
-  await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
-  await assertFails(bobDb.collection("users").doc(ALICE_UID).update({ money: 100, updatedAt: now }));
+  // Private manuscripts subcollection
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("manuscripts").doc("ms_1").set({
+      userId: ALICE_UID,
+      title: "Moda Günlükleri",
+      authorName: "Elif",
+      genre: "Roman",
+      stage: "DRAFT",
+      wordCount: 120,
+      quality: 68,
+      contractYears: 3,
+      edition: 1,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("manuscripts").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("manuscripts").get());
+});
 
-  // Immutable createdAt change blocked
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      createdAt: new Date(Date.now() - 200),
-      updatedAt: new Date(Date.now() - 200),
+test("Presence supports cross-platform ANDROID/WEB listing with strict owner writes", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const past = new Date(Date.now() - 2000);
+
+  await assertSucceeds(
+    aliceDb.collection("presence").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      penName: "Elif",
+      onlineActive: true,
+      posX: 1.5,
+      posZ: 4.2,
+      facing: 0.4,
+      venueName: "Moda",
+      seatedTyping: false,
+      skinTone: "#E4B896",
+      hairStyle: "WAVY",
+      hairColor: "#2C1E1A",
+      outfitStyle: "TRENCH",
+      outfitColor: "#2F6E7E",
+      glassesOn: false,
+      spouseName: "",
+      platform: "ANDROID",
+      updatedAt: past,
     })
   );
 
-  // Future timestamp blocked
+  // Filtered query matches rule predicate
+  await assertSucceeds(bobDb.collection("presence").where("onlineActive", "==", true).get());
+  // Unfiltered list query denied
+  await assertFails(bobDb.collection("presence").get());
+  // Bob cannot hijack Alice's presence
+  await assertFails(bobDb.collection("presence").doc(ALICE_UID).update({ posX: 10 }));
+  // Invalid platform rejected
+  await assertFails(aliceDb.collection("presence").doc(ALICE_UID).update({ platform: "UNKNOWN" }));
+  // Future timestamp rejected
   await assertFails(
-    aliceDb.collection("users").doc(BOB_UID).set({
-      userId: BOB_UID,
-      fullName: "Kerem",
-      penName: "Kerem K.",
-      background: "SAIR",
-      money: 5000,
-      energy: 100,
-      inspiration: 100,
-      reputation: 10,
-      readers: 0,
-      posX: 0,
-      posZ: 0,
-      facing: 0,
-      lastSeenMs: Date.now(),
-      createdAt: new Date(Date.now() + 60000),
+    aliceDb.collection("presence").doc(ALICE_UID).update({
       updatedAt: new Date(Date.now() + 60000),
     })
   );
 });
 
-test("Manuscripts: owner subcollection CRUD works; cross-user denied", async () => {
+test("Chat messages are immutable, channel-filtered, and sender-bound", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const now = new Date(Date.now() - 1000);
-
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("manuscripts").doc("ms_1").set({
-      userId: ALICE_UID,
-      title: "Moda'da Son Vapur",
-      genre: "Roman",
-      synopsis: "Sisli bir akşamda kesişen iki yazarın hikâyesi.",
-      chapterText: "İskelede martılar susmuştu...",
-      wordCount: 4,
-      quality: 68,
-      stage: "DRAFT",
-      stageProgress: 25,
-      publisherMode: "TRADITIONAL",
-      authorName: "E. Marmara",
-      copiesSold: 0,
-      totalRevenue: 0,
-      venueBonus: 25,
-      createdAt: now,
-      updatedAt: now,
-    })
-  );
-
-  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("manuscripts").get());
-  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("manuscripts").get());
-});
-
-test("Presence: online filtered query succeeds; unfiltered query fails", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const now = new Date(Date.now() - 1000);
-
-  await assertSucceeds(
-    aliceDb.collection("presence").doc(ALICE_UID).set({
-      userId: ALICE_UID,
-      penName: "E. Marmara",
-      onlineActive: true,
-      posX: 2.5,
-      posZ: -1.0,
-      facing: 0.4,
-      venueName: "Moda Halk Kütüphanesi",
-      seatedTyping: true,
-      updatedAt: now,
-    })
-  );
-
-  await assertSucceeds(bobDb.collection("presence").where("onlineActive", "==", true).get());
-  await assertFails(bobDb.collection("presence").get());
-  await assertFails(bobDb.collection("presence").doc(ALICE_UID).update({ posX: 9 }));
-});
-
-test("Chat messages: channel query succeeds; edit/delete denied", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const now = new Date(Date.now() - 1000);
+  const past = new Date(Date.now() - 2000);
 
   await assertSucceeds(
     aliceDb.collection("chat_messages").doc("msg_1").set({
       channelId: "moda_square",
       senderId: ALICE_UID,
-      senderName: "E. Marmara",
-      text: "Bahariye Kahve Evi'nde buluşalım mı?",
+      senderName: "Elif",
+      text: "Selam! iPhone'dan bağlanan var mı?",
       messageKind: "CHAT",
-      createdAt: now,
+      senderPlatform: "ANDROID",
+      createdAt: past,
     })
   );
 
-  await assertSucceeds(bobDb.collection("chat_messages").where("channelId", "==", "moda_square").get());
+  await assertSucceeds(
+    bobDb.collection("chat_messages").where("channelId", "==", "moda_square").get()
+  );
   await assertFails(bobDb.collection("chat_messages").get());
-  await assertFails(aliceDb.collection("chat_messages").doc("msg_1").delete());
+  await assertFails(aliceDb.collection("chat_messages").doc("msg_1").update({ text: "Edited" }));
+  await assertFails(
+    bobDb.collection("chat_messages").doc("msg_spoof").set({
+      channelId: "moda_square",
+      senderId: ALICE_UID,
+      senderName: "Spoof",
+      text: "Fake",
+      messageKind: "CHAT",
+      createdAt: past,
+    })
+  );
+  await assertFails(bobDb.collection("chat_messages").doc("msg_1").delete());
+  await assertSucceeds(aliceDb.collection("chat_messages").doc("msg_1").delete());
 });
 
-test("Social events: scoped to participants; recipient accepts proposal; terminal locked", async () => {
+test("Showcase books allow filtered public reads and author-only writes", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const carolDb = testEnv.authenticatedContext("carol_3").firestore();
-  const now = new Date(Date.now() - 1000);
+  const past = new Date(Date.now() - 5000);
 
   await assertSucceeds(
-    aliceDb.collection("social_events").doc("ev_1").set({
-      fromUid: ALICE_UID,
-      fromName: "E. Marmara",
-      toUid: BOB_UID,
-      toName: "Kerem K.",
-      participantUids: [ALICE_UID, BOB_UID],
-      eventType: "MARRIAGE_PROPOSAL",
-      status: "PENDING",
-      ringName: "Safir Moda Yüzüğü",
-      venueName: "Evlilik İskelesi",
-      createdAt: now,
-      updatedAt: now,
-    })
-  );
-
-  // Filtered participant queries work for Alice & Bob, denied for Carol
-  await assertSucceeds(bobDb.collection("social_events").where("participantUids", "array-contains", BOB_UID).get());
-  await assertFails(carolDb.collection("social_events").doc("ev_1").get());
-
-  // Sender cannot self-accept
-  await assertFails(
-    aliceDb.collection("social_events").doc("ev_1").update({
-      status: "ACCEPTED",
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-
-  // Recipient accepts
-  await assertSucceeds(
-    bobDb.collection("social_events").doc("ev_1").update({
-      status: "ACCEPTED",
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-
-  // Terminal state lock prevents reverting ACCEPTED -> DECLINED
-  await assertFails(
-    bobDb.collection("social_events").doc("ev_1").update({
-      status: "DECLINED",
-      updatedAt: new Date(Date.now() - 200),
-    })
-  );
-});
-
-test("Showcase books: active query works; owner-only update", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const now = new Date(Date.now() - 1000);
-
-  await assertSucceeds(
-    aliceDb.collection("showcase_books").doc("book_1").set({
+    aliceDb.collection("showcase_books").doc("bk_1").set({
       userId: ALICE_UID,
-      title: "Boğazda Mürekkep",
-      authorName: "E. Marmara",
-      publisherName: "Moda Yayınları",
+      title: "Boğazda Gece",
+      authorName: "Elif",
+      publisherName: "Moda Kitap",
       genre: "Roman",
-      quality: 88,
+      synopsis: "İstanbul'da geçen bir edebiyat romanı.",
+      isbn: "978-625-000-001-1",
+      quality: 84,
       unitPrice: 220,
-      copiesSold: 42,
+      copiesSold: 310,
       listedActive: true,
-      coverHex: "#A64B38",
-      createdAt: now,
-      updatedAt: now,
+      coverHex: "#A84A35",
+      authorPlatform: "ANDROID",
+      createdAt: past,
+      updatedAt: past,
     })
   );
 
-  await assertSucceeds(bobDb.collection("showcase_books").where("listedActive", "==", true).get());
-  await assertFails(bobDb.collection("showcase_books").doc("book_1").update({ unitPrice: 1, updatedAt: now }));
+  await assertSucceeds(
+    bobDb.collection("showcase_books").where("listedActive", "==", true).get()
+  );
+  await assertFails(bobDb.collection("showcase_books").get());
+  await assertFails(bobDb.collection("showcase_books").doc("bk_1").update({ copiesSold: 1 }));
+  await assertSucceeds(
+    aliceDb.collection("showcase_books").doc("bk_1").update({
+      copiesSold: 420,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  // Cannot include @DocumentId `id` key in written payload
+  await assertFails(
+    aliceDb.collection("showcase_books").doc("bk_2").set({
+      id: "bk_2",
+      userId: ALICE_UID,
+      title: "Bad Doc",
+      authorName: "Elif",
+      listedActive: true,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
 });

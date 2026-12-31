@@ -1,0 +1,34 @@
+{
+  "name": "Ink & Dreams",
+  "short_name": "Ink & Dreams",
+  "description": "İstanbul Kadıköy–Moda edebiyat dünyasında yazarlık, canlı sohbet, yayınevi görüşmeleri ve çapraz platform (APK & Web) çok oyunculu yaşam simülasyonu.",
+  "id": "/",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1B2A38",
+  "theme_color": "#1B2A38",
+  "lang": "tr",
+  "categories": ["games", "entertainment", "books"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

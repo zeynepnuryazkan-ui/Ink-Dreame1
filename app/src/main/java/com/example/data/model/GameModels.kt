@@ -757,6 +757,7 @@ data class PlayerPresence(
     val outfitColor: String = "#2F6E7E",
     val glassesOn: Boolean = false,
     val spouseName: String = "",
+    val platform: String = "",
     val updatedAtMs: Long = System.currentTimeMillis()
 )
 
@@ -767,6 +768,7 @@ data class ChatMessage(
     val senderName: String = "",
     val text: String = "",
     val messageKind: String = "CHAT",
+    val senderPlatform: String = "",
     val createdAtMs: Long = System.currentTimeMillis()
 )
 
@@ -800,6 +802,7 @@ data class ShowcaseBook(
     val copiesSold: Int = 0,
     val listedActive: Boolean = true,
     val coverHex: String = "#A84A35",
+    val authorPlatform: String = "",
     val createdAtMs: Long = System.currentTimeMillis(),
     val updatedAtMs: Long = System.currentTimeMillis()
 )

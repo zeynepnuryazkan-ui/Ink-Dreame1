@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1B2A38" />
+  <meta name="description" content="İstanbul Kadıköy–Moda açık dünyasında yazarlık, canlı sohbet, yayınevi görüşmesi ve çapraz platform çok oyunculu yaşam simülasyonu." />
+
+  <!-- iPhone / Safari PWA Meta Tags -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Ink & Dreams" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+
+  <title>Ink &amp; Dreams · Kadıköy–Moda</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Loading Screen -->
+    <div id="loading-screen" class="screen-center">
+      <img src="./icons/icon-192.png" alt="Ink & Dreams" class="boot-icon" />
+      <h1 class="serif-title">Ink &amp; Dreams</h1>
+      <p class="muted-text">Kadıköy–Moda hazırlanıyor...</p>
+    </div>
+
+    <!-- Auth Screen -->
+    <section id="auth-screen" class="auth-screen hidden">
+      <div class="auth-hero">
+        <img src="./assets/moda-hero.jpg" alt="İstanbul Kadıköy–Moda sahili" />
+        <div class="auth-hero-scrim"></div>
+        <div class="auth-hero-brand">
+          <span class="platform-chip badge-web">WEB / iPhone PWA</span>
+          <h1 class="serif-title">Ink &amp; Dreams</h1>
+          <p>İstanbul Kadıköy–Moda'da APK ve Web yazarlarıyla aynı meydanda buluş.</p>
+        </div>
+      </div>
+
+      <div class="auth-card">
+        <div class="auth-features">
+          <div class="feature-item">
+            <span class="feature-dot dot-teal"></span>
+            <div>
+              <strong>Canlı Kadıköy–Moda Haritası</strong>
+              <p>APK ve Web oyuncularını rozetleriyle gör, mekanları gez.</p>
+            </div>
+          </div>
+          <div class="feature-item">
+            <span class="feature-dot dot-terracotta"></span>
+            <div>
+              <strong>Yazı Masası &amp; 5 Aşamalı Yayınevi</strong>
+              <p>Eserini kaleme al, editörle pazarlık yap ve vitrine yayımla.</p>
+            </div>
+          </div>
+          <div class="feature-item">
+            <span class="feature-dot dot-gold"></span>
+            <div>
+              <strong>Moda Meydanı Canlı Sohbet</strong>
+              <p>Tüm platformlardaki yazarlarla anlık mesajlaş.</p>
+            </div>
+          </div>
+        </div>
+
+        <button id="google-signin-btn" class="btn-google" type="button">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
+            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/>
+            <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/>
+            <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
+          </svg>
+          <span>Google ile Giriş Yap</span>
+        </button>
+
+        <p id="auth-error" class="error-banner hidden"></p>
+
+        <div id="ios-install-banner" class="ios-install-banner hidden">
+          <div>
+            <strong>iPhone Ana Ekrana Ekle</strong>
+            <p>Safari'de alt çubuktaki <em>Paylaş</em> düğmesine dokunup <em>“Ana Ekrana Ekle”</em>yi seç.</p>
+          </div>
+          <button id="dismiss-ios-banner" class="icon-btn" type="button" aria-label="Kapat">×</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- First-Time Writer Setup Screen -->
+    <section id="onboarding-screen" class="onboarding-screen hidden">
+      <div class="modal-card">
+        <span class="platform-chip badge-web">Yeni Yazar Profili</span>
+        <h2 class="serif-title">Moda'ya Hoş Geldin</h2>
+        <p class="muted-text">Android ve Web ortak dünyasında görünecek yazar kimliğini oluştur.</p>
+
+        <label class="field-label">
+          Ad Soyad
+          <input id="onb-fullname" type="text" maxlength="60" placeholder="Örn. Deniz Yılmaz" />
+        </label>
+
+        <label class="field-label">
+          Kalem Adı (Meydanda Görünür)
+          <input id="onb-penname" type="text" maxlength="60" placeholder="Örn. Moda Kalemi" />
+        </label>
+
+        <div class="field-label">
+          Edebi Geçmiş
+          <div id="onb-backgrounds" class="choice-grid"></div>
+        </div>
+
+        <div class="field-label">
+          Kıyafet Rengi
+          <div id="onb-outfits" class="swatch-row"></div>
+        </div>
+
+        <div class="field-label">
+          Ten Rengi
+          <div id="onb-skins" class="swatch-row"></div>
+        </div>
+
+        <button id="onb-submit-btn" class="btn-primary" type="button">
+          Kadıköy–Moda'ya Başla
+        </button>
+      </div>
+    </section>
+
+    <!-- Main Game Shell -->
+    <div id="main-shell" class="main-shell hidden">
+      <!-- Sticky Top HUD -->
+      <header class="top-hud">
+        <div class="hud-identity">
+          <div id="hud-avatar-dot" class="hud-avatar"></div>
+          <div>
+            <div class="hud-name-row">
+              <strong id="hud-penname">Yazar</strong>
+              <span class="platform-chip badge-web mini">WEB</span>
+            </div>
+            <span id="hud-venue" class="hud-sub">Evim · Kadıköy–Moda</span>
+          </div>
+        </div>
+
+        <div class="hud-stats">
+          <div class="stat-pill money" title="Bakiye">
+            <span id="hud-money">9.500 ₺</span>
+          </div>
+          <div class="stat-pill rep" title="İtibar">
+            <span>★ <strong id="hud-rep">12</strong></span>
+          </div>
+          <div class="stat-pill online" title="Çevrimiçi Yazar">
+            <span class="pulse-dot"></span>
+            <strong id="hud-online-count">1</strong>
+          </div>
+        </div>
+      </header>
+
+      <!-- Tab Content Container -->
+      <main class="tab-viewport">
+        <!-- TAB 1: MAP -->
+        <section id="tab-map" class="tab-panel active">
+          <canvas id="moda-map-canvas" class="map-canvas"></canvas>
+
+          <div class="map-legend">
+            <span class="legend-chip"><i class="dot-apk"></i>APK <b id="count-apk">0</b></span>
+            <span class="legend-chip"><i class="dot-web"></i>WEB <b id="count-web">0</b></span>
+          </div>
+
+          <div class="map-controls">
+            <button id="map-zoom-in" class="fab-circle" type="button" aria-label="Yakınlaştır">+</button>
+            <button id="map-zoom-out" class="fab-circle" type="button" aria-label="Uzaklaştır">−</button>
+            <button id="map-recenter" class="fab-circle" type="button" aria-label="Karakterime Dön">◎</button>
+          </div>
+
+          <!-- Context Card (Selected Venue or Player) -->
+          <div id="map-context-card" class="map-context-card hidden"></div>
+        </section>
+
+        <!-- TAB 2: CHAT -->
+        <section id="tab-chat" class="tab-panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="serif-title">Moda Meydanı Sohbet</h2>
+              <p class="muted-text">Kanal: <code>moda_square</code> · APK &amp; Web Canlı</p>
+            </div>
+            <span id="chat-online-pill" class="platform-chip badge-apk">1 Çevrimiçi</span>
+          </div>
+
+          <div id="chat-list" class="chat-list"></div>
+
+          <div class="quick-phrases" id="quick-chat-phrases"></div>
+
+          <form id="chat-form" class="chat-composer">
+            <input
+              id="chat-input"
+              type="text"
+              maxlength="280"
+              placeholder="Moda Meydanı'na yaz..."
+              autocomplete="off"
+            />
+            <button id="chat-send-btn" class="btn-send" type="submit" aria-label="Gönder">
+              Gönder
+            </button>
+          </form>
+        </section>
+
+        <!-- TAB 3: WRITING DESK -->
+        <section id="tab-desk" class="tab-panel desk-panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="serif-title">Yazı Masası</h2>
+              <p id="desk-venue-bonus" class="muted-text">Evim · +%14 İlham Bonusu</p>
+            </div>
+            <button id="desk-new-draft-btn" class="btn-small-accent" type="button">+ Yeni</button>
+          </div>
+
+          <!-- Draft Switcher -->
+          <div id="desk-draft-chips" class="chip-scroll"></div>
+
+          <!-- Editor Paper Card -->
+          <div class="paper-card">
+            <div class="paper-title-row">
+              <input id="desk-title-input" class="paper-title-input" type="text" maxlength="120" placeholder="Kitabının Başlığı..." />
+              <select id="desk-genre-select" class="genre-select" aria-label="Tür"></select>
+            </div>
+
+            <div class="swatch-row compact" id="desk-cover-swatches"></div>
+
+            <div class="metrics-strip">
+              <div><strong id="metric-words">0</strong><span>Kelime</span></div>
+              <div><strong id="metric-diversity">%0</strong><span>Çeşitlilik</span></div>
+              <div><strong id="metric-dialogues">0</strong><span>Diyalog</span></div>
+              <div class="quality-badge" id="metric-quality">Kalite 10</div>
+            </div>
+
+            <div class="goal-bar-wrap">
+              <div class="goal-bar"><div id="goal-bar-fill" class="goal-bar-fill"></div></div>
+              <span id="goal-bar-label">0 / 250 kelime</span>
+            </div>
+
+            <div class="typo-toolbar">
+              <button class="typo-btn" data-insert="— " type="button">—</button>
+              <button class="typo-btn" data-insert="“ ”" type="button">“ ”</button>
+              <button class="typo-btn" data-insert="..." type="button">...</button>
+              <button class="typo-btn" data-insert="&#10;&#10;" type="button">¶</button>
+              <button class="typo-btn" data-insert="&#10;&#10;* * *&#10;&#10;" type="button">***</button>
+              <button id="desk-prompt-toggle" class="typo-btn gold" type="button">İlham Kıvılcımı</button>
+            </div>
+
+            <div id="desk-prompt-box" class="prompt-box hidden">
+              <p id="desk-prompt-text"></p>
+              <div class="prompt-actions">
+                <button id="desk-prompt-insert" class="link-btn" type="button">Metne Ekle</button>
+                <button id="desk-prompt-next" class="link-btn" type="button">Yeni Fikir</button>
+              </div>
+            </div>
+
+            <textarea
+              id="desk-text-input"
+              class="paper-textarea"
+              maxlength="25000"
+              placeholder="Moda İskelesi'nde akşam güneşi denize kavuşurken, sararmış defterimin kapağını açtım..."
+            ></textarea>
+
+            <div class="desk-actions">
+              <button id="desk-save-btn" class="btn-primary flex-1" type="button">Kaydet &amp; Senkronize Et</button>
+              <button id="desk-publish-btn" class="btn-outline" type="button">Yayınevine Git</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: PUBLISHERS & SHOWCASE -->
+        <section id="tab-publish" class="tab-panel scroll-panel">
+          <div class="subtab-bar">
+            <button class="subtab active" data-subtab="houses" type="button">Yayınevleri (5)</button>
+            <button class="subtab" data-subtab="showcase" type="button">Kitapçı Vitrini</button>
+            <button class="subtab" data-subtab="mybooks" type="button">Dosyalarım</button>
+          </div>
+
+          <div id="subtab-houses" class="subtab-content">
+            <div class="hero-mini">
+              <img src="./assets/cagaloglu-press.jpg" alt="Cağaloğlu Matbaası" />
+              <div class="hero-mini-overlay">
+                <strong>5 Aşamalı Yayınevi Görüşmesi</strong>
+                <span>Karşılama → Sunum → Eleştiri → Pazarlık → Karar</span>
+              </div>
+            </div>
+            <div id="publishers-list" class="card-stack"></div>
+          </div>
+
+          <div id="subtab-showcase" class="subtab-content hidden">
+            <div id="showcase-list" class="card-stack"></div>
+          </div>
+
+          <div id="subtab-mybooks" class="subtab-content hidden">
+            <div id="mybooks-list" class="card-stack"></div>
+          </div>
+        </section>
+
+        <!-- TAB 5: PROFILE -->
+        <section id="tab-profile" class="tab-panel scroll-panel">
+          <div class="profile-hero-card">
+            <img src="./assets/studio-desk.jpg" alt="Yazar masası" class="profile-cover" />
+            <div class="profile-body">
+              <div class="profile-head">
+                <div id="profile-avatar-circle" class="profile-avatar"></div>
+                <div>
+                  <h2 id="profile-penname" class="serif-title">Yazar</h2>
+                  <p id="profile-meta" class="muted-text">Romancı · Platform: WEB</p>
+                </div>
+              </div>
+
+              <div class="profile-metrics">
+                <div><strong id="prof-money">9.500 ₺</strong><span>Bakiye</span></div>
+                <div><strong id="prof-rep">12</strong><span>İtibar</span></div>
+                <div><strong id="prof-readers">25</strong><span>Okur</span></div>
+                <div><strong id="prof-tier">1</strong><span>Ev Kademesi</span></div>
+              </div>
+
+              <p id="prof-spouse" class="spouse-line hidden"></p>
+            </div>
+          </div>
+
+          <div class="settings-card">
+            <h3>Yazar Bilgilerini Güncelle</h3>
+            <label class="field-label">
+              Ad Soyad
+              <input id="prof-edit-fullname" type="text" maxlength="60" />
+            </label>
+            <label class="field-label">
+              Kalem Adı
+              <input id="prof-edit-penname" type="text" maxlength="60" />
+            </label>
+            <div class="field-label">
+              Kıyafet Rengi
+              <div id="prof-edit-outfits" class="swatch-row"></div>
+            </div>
+            <button id="prof-save-btn" class="btn-primary" type="button">Profili Kaydet</button>
+          </div>
+
+          <div class="settings-card">
+            <h3>iPhone Ana Ekrana Ekle (PWA)</h3>
+            <p class="muted-text">
+              Safari'de <strong>Paylaş</strong> simgesine dokunup <strong>Ana Ekrana Ekle</strong> seçeneğini kullanın.
+              Uygulama tam ekran açılır ve Android APK oyuncularıyla aynı Firestore veritabanını kullanır.
+            </p>
+            <p class="db-note">
+              Proje: <code>gen-lang-client-0784415894</code><br />
+              DB: <code>ai-studio-android-inkdream-44146a13-1252-4dbe-a319-7650797964db</code>
+            </p>
+          </div>
+
+          <button id="signout-btn" class="btn-danger-outline" type="button">Çıkış Yap</button>
+        </section>
+      </main>
+
+      <!-- Bottom Navigation Bar -->
+      <nav class="bottom-nav" aria-label="Ana gezinme">
+        <button class="nav-item active" data-tab="map" type="button">
+          <span class="nav-icon">🗺️</span>
+          <span>Harita</span>
+        </button>
+        <button class="nav-item" data-tab="chat" type="button">
+          <span class="nav-icon">💬</span>
+          <span>Sohbet</span>
+        </button>
+        <button class="nav-item" data-tab="desk" type="button">
+          <span class="nav-icon">✍️</span>
+          <span>Masa</span>
+        </button>
+        <button class="nav-item" data-tab="publish" type="button">
+          <span class="nav-icon">📚</span>
+          <span>Yayınevi</span>
+        </button>
+        <button class="nav-item" data-tab="profile" type="button">
+          <span class="nav-icon">👤</span>
+          <span>Profil</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- 5-Step Publisher Meeting Modal -->
+    <div id="meeting-modal" class="modal-backdrop hidden">
+      <div class="meeting-sheet">
+        <div class="meeting-header">
+          <div>
+            <h2 id="mtg-house-name" class="serif-title">Yayınevi</h2>
+            <p id="mtg-house-sub" class="gold-sub">Editör · Tür</p>
+          </div>
+          <button id="mtg-close-btn" class="icon-btn light" type="button" aria-label="Kapat">×</button>
+        </div>
+
+        <div id="mtg-steps-strip" class="steps-strip"></div>
+
+        <div id="mtg-terms-strip" class="terms-strip"></div>
+
+        <div id="mtg-ms-picker" class="ms-picker hidden"></div>
+
+        <div id="mtg-transcript" class="meeting-transcript"></div>
+
+        <div class="meeting-footer">
+          <div id="mtg-contract-years" class="years-row hidden"></div>
+          <div id="mtg-choices" class="choices-stack"></div>
+          <button id="mtg-finalize-btn" class="btn-primary hidden" type="button">Kararı Gör &amp; İmzala</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
