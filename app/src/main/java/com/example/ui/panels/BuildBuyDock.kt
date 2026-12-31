@@ -79,6 +79,7 @@ import com.example.data.model.HomeWallStyle
 import com.example.data.model.PlacedFurniture
 import com.example.data.model.PlayerProfile
 import com.example.data.model.RoomPreset
+import com.example.data.model.homeTierSpecFor
 import com.example.ui.BuildTool
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.InkNavy
@@ -112,6 +113,7 @@ fun BuildBuyDock(
     onClearSelectedItem: () -> Unit,
     onApplyFloor: (HomeFloorStyle) -> Unit,
     onApplyWall: (HomeWallStyle) -> Unit,
+    onUpgradeHomeTier: () -> Unit = {},
     onExitBuildMode: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -365,7 +367,7 @@ fun BuildBuyDock(
                         }
                     } else {
                         Text(
-                            text = "Izgara çizgilerine dokunarak duvar/kapı/pencere ekle veya kaldır.",
+                            text = "İpucu: Kapı veya Pencere seçip mevcut bir duvarın üstüne dokunarak doğrudan dönüştürebilirsin!",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF7BE8C6)
                         )
@@ -373,7 +375,49 @@ fun BuildBuyDock(
                 }
 
                 2 -> {
+                    val currentSpec = homeTierSpecFor(profile.homeTier)
+                    val nextSpec = if (profile.homeTier < 5) homeTierSpecFor(profile.homeTier + 1) else null
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = InkNavy,
+                            border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.65f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Mülk: ${currentSpec.title} (Sv.${currentSpec.tier}/5)",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = BrassGold
+                                    )
+                                    Text(
+                                        text = currentSpec.subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ParchmentLight.copy(alpha = 0.8f)
+                                    )
+                                }
+                                if (nextSpec != null) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Button(
+                                        onClick = onUpgradeHomeTier,
+                                        colors = ButtonDefaults.buttonColors(containerColor = BrassGold, contentColor = InkNavyDeep),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("build_upgrade_home_button")
+                                    ) {
+                                        Text("${nextSpec.title} (${nextSpec.upgradeCost}₺)", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+
                         Text("Zemin Kaplaması", style = MaterialTheme.typography.labelSmall, color = BrassGold)
                         Row(
                             modifier = Modifier

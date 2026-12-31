@@ -29,7 +29,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Map
@@ -72,13 +75,18 @@ import com.example.ui.hud.SimsBottomControlBar
 import com.example.ui.hud.SimsDrawerPanel
 import com.example.ui.hud.VehicleProximityPill
 import com.example.ui.panels.BuildBuyDock
+import com.example.ui.panels.CinemaSheet
+import com.example.ui.panels.CourthouseSheet
+import com.example.ui.panels.HospitalSheet
 import com.example.ui.panels.IstanbulDistrictMapSheet
 import com.example.ui.panels.OfflineWelcomeDialog
+import com.example.ui.panels.PharmacySheet
 import com.example.ui.panels.PublisherMeetingSheet
 import com.example.ui.panels.PublishingSheet
 import com.example.ui.panels.ShowcaseSheet
 import com.example.ui.panels.SimsPieActionCard
 import com.example.ui.panels.SocialSheet
+import com.example.ui.panels.VisualNovelSheet
 import com.example.ui.panels.WritingDeskOverlay
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.InkNavy
@@ -137,6 +145,8 @@ fun GameWorldScreen(
     val activePanel by viewModel.activePanel.collectAsStateWithLifecycle()
     val manuscripts by viewModel.manuscripts.collectAsStateWithLifecycle()
     val onlinePlayers by viewModel.onlinePlayers.collectAsStateWithLifecycle()
+    val lanEndpoint by viewModel.lanEndpoint.collectAsStateWithLifecycle()
+    val lanPeerCount by viewModel.lanPeerCount.collectAsStateWithLifecycle()
     val chatMessages by viewModel.chatMessages.collectAsStateWithLifecycle()
     val socialEvents by viewModel.socialEvents.collectAsStateWithLifecycle()
     val showcaseBooks by viewModel.showcaseBooks.collectAsStateWithLifecycle()
@@ -147,6 +157,8 @@ fun GameWorldScreen(
     val toast by viewModel.toast.collectAsStateWithLifecycle()
     val activeVehicleSession by viewModel.activeVehicleSession.collectAsStateWithLifecycle()
     val vehiclePrompt by viewModel.vehiclePrompt.collectAsStateWithLifecycle()
+    val courthouseSession by viewModel.courthouseSession.collectAsStateWithLifecycle()
+    val visualNovelState by viewModel.visualNovelState.collectAsStateWithLifecycle()
 
     val simMood = remember(profile, activeActionLabel) { computeSimMood(profile, activeActionLabel) }
     val (moodBonusPct, moodBonusLabel) = remember(simMood, simMinuteOfDay) {
@@ -171,6 +183,7 @@ fun GameWorldScreen(
         isSleeping = isSleeping,
         simMood = simMood,
         simNpcs = simNpcs,
+        onlineOthers = onlinePlayers,
         cats = liveCats,
         walls = homeWalls,
         furniture = homeFurniture,
@@ -277,6 +290,63 @@ fun GameWorldScreen(
                                     Icon(Icons.Rounded.AutoStories, contentDescription = "Yazı Masası", tint = ParchmentLight, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text("Yazı Masası", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            Surface(
+                                onClick = { viewModel.openPanel(ActivePanel.SOCIAL) },
+                                shape = RoundedCornerShape(50),
+                                color = InkNavyDeep.copy(alpha = 0.92f),
+                                border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.7f)),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("top_bar_social_chat_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.Forum, contentDescription = "Sohbet ve Çevrimiçi", tint = BrassGold, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("Sohbet", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            Surface(
+                                onClick = viewModel::openVisualNovel,
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xFF7C3E4F),
+                                border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.75f)),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("top_bar_visual_novel_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = "Görsel Roman", tint = BrassGold, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("Görsel Roman", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            Surface(
+                                onClick = viewModel::openCourthouse,
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xFF5A431B),
+                                border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.75f)),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("top_bar_courthouse_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.Gavel, contentDescription = "İstanbul Adliyesi", tint = BrassGold, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text("Adliye", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
                                 }
                             }
                         } else {
@@ -432,6 +502,7 @@ fun GameWorldScreen(
                     onClearSelectedItem = viewModel::clearSelectedFurniture,
                     onApplyFloor = viewModel::applyHomeFloor,
                     onApplyWall = viewModel::applyHomeWall,
+                    onUpgradeHomeTier = viewModel::upgradeHomeTier,
                     onExitBuildMode = viewModel::exitBuildMode,
                     modifier = Modifier.align(Alignment.BottomCenter)
                 )
@@ -477,7 +548,10 @@ fun GameWorldScreen(
                             },
                             onUseInventoryItem = viewModel::useInventoryItem,
                             onOpenWritingDesk = { viewModel.openWritingDesk(com.example.data.model.VenueId.STUDIO, null) },
-                            onOpenPublishing = { viewModel.openPanel(ActivePanel.PUBLISHING) }
+                            onOpenPublishing = { viewModel.openPanel(ActivePanel.PUBLISHING) },
+                            onOpenCourthouse = viewModel::openCourthouse,
+                            onSignPrenup = viewModel::signPrenupAgreement,
+                            onUpgradeHomeTier = viewModel::upgradeHomeTier
                         )
                     }
 
@@ -510,6 +584,7 @@ fun GameWorldScreen(
                     onVenueInteract = viewModel::walkToVenueAndUse,
                     onPetCat = viewModel::petCat,
                     onBoardVehicle = { vehicle -> viewModel.boardVehicleById(vehicle.id) },
+                    onSwimInPool = viewModel::swimInPool,
                     modifier = Modifier
                         .align(Alignment.Center)
                         .padding(horizontal = 20.dp)
@@ -585,6 +660,10 @@ fun GameWorldScreen(
                     onlinePlayers = onlinePlayers,
                     chatMessages = chatMessages,
                     socialEvents = socialEvents,
+                    isCloudConnected = viewModel.isCloudConnected,
+                    lanEndpoint = lanEndpoint,
+                    lanPeerCount = lanPeerCount,
+                    onConnectManualPeer = viewModel::connectManualLanPeer,
                     onClose = viewModel::closePanel,
                     onSendChat = viewModel::sendChat,
                     onSendFriendRequest = viewModel::sendFriendRequest,
@@ -626,6 +705,50 @@ fun GameWorldScreen(
                         onOpenWritingDesk = { viewModel.openWritingDesk(activeDeskVenue, null) }
                     )
                 }
+            }
+            ActivePanel.COURTHOUSE -> {
+                courthouseSession?.let { session ->
+                    CourthouseSheet(
+                        profile = profile,
+                        session = session,
+                        onClose = viewModel::closePanel,
+                        onSubmitVerdict = viewModel::submitCourtVerdict,
+                        onNextCase = viewModel::nextCourtCase,
+                        onSignPrenup = viewModel::signPrenupAgreement
+                    )
+                }
+            }
+            ActivePanel.HOSPITAL -> {
+                HospitalSheet(
+                    profile = profile,
+                    onClose = viewModel::closePanel,
+                    onTreatStandard = { viewModel.treatAtHospital(false) },
+                    onTreatVip = { viewModel.treatAtHospital(true) }
+                )
+            }
+            ActivePanel.PHARMACY -> {
+                PharmacySheet(
+                    profile = profile,
+                    onClose = viewModel::closePanel,
+                    onBuyItem = viewModel::buyPharmacyItem
+                )
+            }
+            ActivePanel.CINEMA -> {
+                CinemaSheet(
+                    profile = profile,
+                    onClose = viewModel::closePanel,
+                    onWatchMovie = viewModel::watchCinemaMovie
+                )
+            }
+            ActivePanel.VISUAL_NOVEL -> {
+                VisualNovelSheet(
+                    state = visualNovelState,
+                    profile = profile,
+                    onClose = viewModel::closePanel,
+                    onSelectStory = viewModel::selectVnStory,
+                    onChooseOption = viewModel::chooseVnOption,
+                    onRestart = viewModel::resetVnStory
+                )
             }
             ActivePanel.JEWELER -> Unit
             ActivePanel.NONE -> Unit

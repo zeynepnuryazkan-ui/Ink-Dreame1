@@ -35,7 +35,8 @@ data class LocalAccountEntity(
     val passwordHash: String,
     val salt: String,
     val isQuickGuest: Boolean,
-    val createdAtMs: Long
+    val createdAtMs: Long,
+    val preferredGender: String = "WOMAN"
 )
 
 @Entity(tableName = "active_session")
@@ -49,6 +50,10 @@ data class PlayerProfileEntity(
     @PrimaryKey val userId: String,
     val fullName: String,
     val penName: String,
+    val gender: String = "WOMAN",
+    val bodyFrame: String = "FEMININE",
+    val clothingPreference: String = "EVERYTHING",
+    val facialHair: String = "NONE",
     val background: String,
     val aspiration: String,
     val personalityTraits: String,
@@ -83,6 +88,8 @@ data class PlayerProfileEntity(
     val spouseName: String,
     val spouseUid: String,
     val weddingVenue: String,
+    val spouseMoney: Long = 0L,
+    val prenupSigned: Boolean = false,
     val childName: String,
     val childAgeStage: String,
     val homeFloorStyle: String,
@@ -97,6 +104,10 @@ data class PlayerProfileEntity(
         userId = userId,
         fullName = fullName,
         penName = penName,
+        gender = gender,
+        bodyFrame = bodyFrame,
+        clothingPreference = clothingPreference,
+        facialHair = facialHair,
         background = background,
         aspiration = aspiration,
         personalityTraits = personalityTraits,
@@ -131,6 +142,8 @@ data class PlayerProfileEntity(
         spouseName = spouseName,
         spouseUid = spouseUid,
         weddingVenue = weddingVenue,
+        spouseMoney = spouseMoney,
+        prenupSigned = prenupSigned,
         childName = childName,
         childAgeStage = childAgeStage,
         homeFloorStyle = homeFloorStyle,
@@ -146,6 +159,10 @@ fun PlayerProfile.toEntity(now: Long = System.currentTimeMillis()): PlayerProfil
     userId = userId,
     fullName = fullName,
     penName = penName,
+    gender = gender,
+    bodyFrame = bodyFrame,
+    clothingPreference = clothingPreference,
+    facialHair = facialHair,
     background = background,
     aspiration = aspiration.ifBlank { SimAspiration.BESTSELLER.name },
     personalityTraits = personalityTraits,
@@ -180,11 +197,13 @@ fun PlayerProfile.toEntity(now: Long = System.currentTimeMillis()): PlayerProfil
     spouseName = spouseName,
     spouseUid = spouseUid,
     weddingVenue = weddingVenue,
+    spouseMoney = spouseMoney.coerceAtLeast(0L),
+    prenupSigned = prenupSigned,
     childName = childName,
     childAgeStage = childAgeStage,
     homeFloorStyle = homeFloorStyle.ifBlank { HomeFloorStyle.OAK_PARQUET.name },
     homeWallStyle = homeWallStyle.ifBlank { HomeWallStyle.WARM_PLASTER.name },
-    homeTier = homeTier.coerceIn(1, 3),
+    homeTier = homeTier.coerceIn(1, 5),
     lastSeenMs = if (lastSeenMs > 0L) lastSeenMs else now,
     createdAtMs = if (createdAtMs > 0L) createdAtMs else now,
     updatedAtMs = now
@@ -497,6 +516,8 @@ data class PlayerPresenceEntity(
     val outfitColor: String,
     val glassesOn: Boolean,
     val spouseName: String,
+    val genderFrame: String = "FEMININE",
+    val facialHair: String = "NONE",
     val updatedAtMs: Long
 ) {
     fun toModel(): PlayerPresence = PlayerPresence(
@@ -516,6 +537,8 @@ data class PlayerPresenceEntity(
         outfitColor = outfitColor,
         glassesOn = glassesOn,
         spouseName = spouseName,
+        genderFrame = genderFrame,
+        facialHair = facialHair,
         updatedAtMs = updatedAtMs
     )
 }
@@ -537,6 +560,8 @@ fun PlayerPresence.toEntity(now: Long = System.currentTimeMillis()): PlayerPrese
         outfitColor = outfitColor.take(20),
         glassesOn = glassesOn,
         spouseName = spouseName.take(50),
+        genderFrame = genderFrame,
+        facialHair = facialHair,
         updatedAtMs = now
     )
 

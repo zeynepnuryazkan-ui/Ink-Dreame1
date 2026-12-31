@@ -29,7 +29,10 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -77,6 +80,10 @@ fun SocialSheet(
     onlinePlayers: List<PlayerPresence>,
     chatMessages: List<ChatMessage>,
     socialEvents: List<SocialEvent>,
+    isCloudConnected: Boolean = false,
+    lanEndpoint: String = "",
+    lanPeerCount: Int = 0,
+    onConnectManualPeer: (String, (Result<String>) -> Unit) -> Unit = { _, _ -> },
     initialTab: Int = 0,
     onClose: () -> Unit,
     onSendChat: (String) -> Unit,
@@ -91,6 +98,9 @@ fun SocialSheet(
     var proposeTarget by remember { mutableStateOf<PlayerPresence?>(null) }
     var selectedVenue by remember { mutableStateOf(CEREMONY_VENUES.first()) }
     var proposalNote by remember { mutableStateOf("Marmara'ya karşı ömür boyu aynı masada yazmaya var mısın?") }
+    var showNetworkSetup by remember { mutableStateOf(false) }
+    var manualAddress by remember { mutableStateOf("") }
+    var networkFeedback by remember { mutableStateOf<String?>(null) }
 
     val others = onlinePlayers.filter { it.userId != profile.userId }
     val pendingIncoming = socialEvents.filter { it.toUid == profile.userId && it.status == "PENDING" }
@@ -114,7 +124,7 @@ fun SocialSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text("Moda Meydanı · Sosyal", style = MaterialTheme.typography.headlineSmall, color = InkNavy)
                     Text(
                         if (profile.spouseName.isNotBlank()) "Eşin: ${profile.spouseName} ♥ (${profile.weddingVenue})"
@@ -125,6 +135,106 @@ fun SocialSheet(
                 }
                 IconButton(onClick = onClose, modifier = Modifier.testTag("close_social_sheet")) {
                     Icon(Icons.Rounded.Close, contentDescription = "Kapat", tint = InkNavy)
+                }
+            }
+
+            // Multiplayer Status & Wi-Fi/Hotspot Direct Connect Bar
+            Surface(
+                color = ParchmentWarm,
+                border = BorderStroke(1.dp, ParchmentBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = if (isCloudConnected) Icons.Rounded.Public else Icons.Rounded.Wifi,
+                                contentDescription = null,
+                                tint = if (isCloudConnected || lanPeerCount > 0) ModaSage else MarmaraTeal,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (isCloudConnected) {
+                                    "Küresel Bulut + Wi-Fi Aktif ($lanPeerCount yakın)"
+                                } else {
+                                    "Wi-Fi / Hotspot: $lanPeerCount gerçek oyuncu"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = InkNavy
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { showNetworkSetup = !showNetworkSetup },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.testTag("toggle_lan_connect_button")
+                        ) {
+                            Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(if (showNetworkSetup) "Gizle" else "IP Bağlan")
+                        }
+                    }
+
+                    if (showNetworkSetup) {
+                        if (lanEndpoint.isNotBlank()) {
+                            Text(
+                                text = "Senin Ağ Adresin: $lanEndpoint (Arkadaşın bunu girebilir)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MarmaraTeal
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = manualAddress,
+                                onValueChange = { manualAddress = it },
+                                placeholder = { Text("192.168.43.1:49210") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("lan_ip_input")
+                            )
+                            Button(
+                                onClick = {
+                                    onConnectManualPeer(manualAddress) { res ->
+                                        networkFeedback = res.fold(
+                                            onSuccess = { it },
+                                            onFailure = { it.localizedMessage ?: "Bağlanılamadı." }
+                                        )
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = MarmaraTeal),
+                                modifier = Modifier.testTag("lan_ip_connect_button")
+                            ) {
+                                Text("Bağlan")
+                            }
+                        }
+                        Text(
+                            text = "Aynı Wi-Fi veya Hotspot'ta Google olmadan otomatik eşleşir; görünmezse IP:Port gir. Farklı şehirler için girişte Google ile bağlan.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = InkMuted
+                        )
+                        if (networkFeedback != null) {
+                            Text(
+                                text = networkFeedback ?: "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InkNavy
+                            )
+                        }
+                    }
                 }
             }
 
@@ -199,6 +309,7 @@ fun SocialSheet(
                                                             text = when (msg.senderPlatform) {
                                                                 "WEB" -> "Web/iPhone"
                                                                 "IOS" -> "iOS"
+                                                                "WIFI" -> "Wi-Fi"
                                                                 else -> "APK"
                                                             },
                                                             style = MaterialTheme.typography.labelSmall,
@@ -314,6 +425,7 @@ fun SocialSheet(
                                                                 text = when (player.platform) {
                                                                     "WEB" -> "Web/iPhone"
                                                                     "IOS" -> "iOS"
+                                                                    "WIFI" -> "Wi-Fi"
                                                                     else -> "APK"
                                                                 },
                                                                 style = MaterialTheme.typography.labelSmall,

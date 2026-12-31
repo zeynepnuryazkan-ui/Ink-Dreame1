@@ -19,10 +19,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -33,8 +37,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.AuthScreen
+import com.example.data.local.LocalAccountEntity
 import com.example.data.local.LocalInkDreamsRepository
+import com.example.data.model.GenderIdentity
 import com.example.data.remote.CloudMultiplayerRepository
+import com.example.data.remote.LanMultiplayerManager
 import com.example.ui.GameViewModel
 import com.example.ui.GameWorldScreen
 import com.example.ui.ProfileUiState
@@ -71,10 +78,12 @@ private fun InkDreamsAppRoot() {
     val activeUserId by repository.observeActiveUserId()
         .collectAsStateWithLifecycle(initialValue = null)
 
-    val cloudRepository = remember(context) {
+    val uid = activeUserId
+    val cloudRepository = remember(context, uid) {
         runCatching {
             val appCtx = context.applicationContext
-            if (FirebaseApp.getApps(appCtx).isNotEmpty() && Firebase.auth.currentUser != null) {
+            val fbUser = if (FirebaseApp.getApps(appCtx).isNotEmpty()) Firebase.auth.currentUser else null
+            if (uid != null && fbUser != null && fbUser.uid == uid) {
                 val dbId = context.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(dbId)
                 CloudMultiplayerRepository(db, Firebase.auth)
@@ -82,7 +91,6 @@ private fun InkDreamsAppRoot() {
         }.getOrNull()
     }
 
-    val uid = activeUserId
     if (uid == null) {
         AuthScreen(
             repository = repository,
@@ -90,14 +98,25 @@ private fun InkDreamsAppRoot() {
         )
     } else {
         key(uid) {
+            val lanManager = remember(context, uid) {
+                LanMultiplayerManager(context.applicationContext, uid)
+            }
+            DisposableEffect(lanManager) {
+                onDispose { lanManager.stop() }
+            }
             AuthenticatedGameHost(
                 repository = repository,
                 cloudRepository = cloudRepository,
+                lanManager = lanManager,
                 currentUserId = uid,
                 onSignOut = {
                     scope.launch {
+                        lanManager.stop()
                         cloudRepository?.let { cloud ->
                             runCatching { cloud.setOffline(uid) }
+                        }
+                        if (runCatching { Firebase.auth.currentUser?.uid == uid }.getOrDefault(false)) {
+                            runCatching { Firebase.auth.signOut() }
                         }
                         repository.signOut()
                     }
@@ -111,6 +130,7 @@ private fun InkDreamsAppRoot() {
 private fun AuthenticatedGameHost(
     repository: LocalInkDreamsRepository,
     cloudRepository: CloudMultiplayerRepository?,
+    lanManager: LanMultiplayerManager,
     currentUserId: String,
     onSignOut: () -> Unit
 ) {
@@ -121,7 +141,8 @@ private fun AuthenticatedGameHost(
                 GameViewModel(
                     repository = repository,
                     currentUserId = currentUserId,
-                    cloudRepository = cloudRepository
+                    cloudRepository = cloudRepository,
+                    lanManager = lanManager
                 )
             }
         }
@@ -156,13 +177,34 @@ private fun AuthenticatedGameHost(
         }
 
         is ProfileUiState.NeedsCharacterCreation -> {
-            CharacterCreatorScreen(
-                currentUserId = currentUserId,
-                initialDisplayName = "Yazar",
-                isSaving = isCreating,
-                errorText = creatorError,
-                onCreateProfile = gameViewModel::createProfile
-            )
+            var account by remember(currentUserId) { mutableStateOf<LocalAccountEntity?>(null) }
+            var accountLoaded by remember(currentUserId) { mutableStateOf(false) }
+            LaunchedEffect(currentUserId) {
+                account = repository.getAccountSummary(currentUserId)
+                accountLoaded = true
+            }
+            if (!accountLoaded) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(ParchmentLight),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = Terracotta)
+                }
+            } else {
+                val initialGender = GenderIdentity.entries.firstOrNull {
+                    it.name == account?.preferredGender
+                } ?: GenderIdentity.WOMAN
+                CharacterCreatorScreen(
+                    currentUserId = currentUserId,
+                    initialDisplayName = account?.displayName?.ifBlank { "Yazar" } ?: "Yazar",
+                    initialGender = initialGender,
+                    isSaving = isCreating,
+                    errorText = creatorError,
+                    onCreateProfile = gameViewModel::createProfile
+                )
+            }
         }
 
         is ProfileUiState.Ready -> {

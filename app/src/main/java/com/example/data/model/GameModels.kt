@@ -43,8 +43,30 @@ enum class SimCareer(
     DEVELOPER("Yazılım Mühendisi", "Teknopark Stüdyo", 880L, 9, 17, "#2F6E7E"),
     ARCHITECT("İç Mimar", "Karaköy Tasarım Ofisi", 790L, 10, 17, "#C99A4E"),
     CHEF("Baş Aşçı", "Sahil Bistro", 690L, 11, 18, "#4F6F61"),
-    MUSICIAN("Sahne Müzisyeni", "Moda Konser Salonu", 740L, 14, 21, "#7C3E4F")
+    MUSICIAN("Sahne Müzisyeni", "Moda Konser Salonu", 740L, 14, 21, "#7C3E4F"),
+    WORKER("Şantiye & Atölye İşçisi", "İş & Teknoloji Plazası", 640L, 8, 17, "#D4882A"),
+    GAMER("Gamer & Esporcu", "İş & Teknoloji Plazası", 760L, 13, 22, "#7A42D8"),
+    JUDGE("Hakim (Mahkeme)", "İstanbul Adliyesi", 1180L, 9, 17, "#8C6B32")
 }
+
+data class HomeTierSpec(
+    val tier: Int,
+    val title: String,
+    val subtitle: String,
+    val upgradeCost: Long,
+    val hasPool: Boolean
+)
+
+val HOME_TIER_SPECS = listOf(
+    HomeTierSpec(1, "Başlangıç Stüdyosu", "Moda'da sıcak 1+1 giriş katı", 0L, false),
+    HomeTierSpec(2, "Moda Tasarım Evi", "Geniş salon & üst korniş detayı", 2400L, false),
+    HomeTierSpec(3, "Köşe Teraslı Konak", "Zarif cephe & yüksek prestij", 5500L, false),
+    HomeTierSpec(4, "Havuzlu Modern Villa", "Özel yüzme havuzu, şezlong & bahçe terası", 14500L, true),
+    HomeTierSpec(5, "Havuzlu Boğaz Yalısı", "Mermer sütunlar, Boğaz terası & büyük havuz", 32000L, true)
+)
+
+fun homeTierSpecFor(tier: Int): HomeTierSpec =
+    HOME_TIER_SPECS.firstOrNull { it.tier == tier } ?: HOME_TIER_SPECS.first()
 
 enum class LiteraryBackground(
     val label: String,
@@ -261,6 +283,11 @@ const val HOUSE_INTERIOR_MAX_X = 6.60f
 const val HOUSE_INTERIOR_MIN_Z = -4.95f
 const val HOUSE_INTERIOR_MAX_Z = 4.95f
 
+const val POOL_CENTER_X = 8.05f
+const val POOL_CENTER_Z = -0.80f
+const val POOL_HALF_W = 1.25f
+const val POOL_HALF_D = 2.75f
+
 const val FRONT_DOOR_X = -0.825f
 const val FRONT_DOOR_Z = 4.95f
 const val FRONT_PORCH_X = -0.825f
@@ -272,6 +299,95 @@ fun isInsideHouse(x: Float, z: Float, margin: Float = 0.05f): Boolean {
            x <= (HOUSE_INTERIOR_MAX_X - margin) &&
            z >= (HOUSE_INTERIOR_MIN_Z + margin) &&
            z <= (HOUSE_INTERIOR_MAX_Z - margin)
+}
+
+fun furnitureHalfExtents(kind: FurnitureKind): Pair<Float, Float> = when (kind) {
+    FurnitureKind.RUG -> 0f to 0f // Walkable carpet
+    FurnitureKind.FRIDGE -> 0.46f to 0.42f
+    FurnitureKind.STOVE -> 0.48f to 0.40f
+    FurnitureKind.BED -> 0.70f to 0.74f
+    FurnitureKind.CRIB -> 0.54f to 0.44f
+    FurnitureKind.SOFA -> 0.72f to 0.40f
+    FurnitureKind.TV_UNIT -> 0.68f to 0.28f
+    FurnitureKind.DINING_TABLE -> 0.62f to 0.52f
+    FurnitureKind.ESPRESSO -> 0.46f to 0.34f
+    FurnitureKind.SHOWER -> 0.56f to 0.56f
+    FurnitureKind.BATHTUB -> 0.68f to 0.40f
+    FurnitureKind.TOILET -> 0.38f to 0.32f
+    FurnitureKind.DESK -> 0.66f to 0.42f
+    FurnitureKind.BOOKCASE -> 0.62f to 0.24f
+    FurnitureKind.EASEL -> 0.40f to 0.40f
+    FurnitureKind.PIANO -> 0.70f to 0.50f
+    FurnitureKind.PLANT -> 0.26f to 0.26f
+    FurnitureKind.LAMP -> 0.22f to 0.22f
+}
+
+fun furnitureRotatedExtents(kind: FurnitureKind, rotationQuarter: Int): Pair<Float, Float> {
+    val (hx, hz) = furnitureHalfExtents(kind)
+    return if (rotationQuarter % 2 == 1) hz to hx else hx to hz
+}
+
+fun furnitureFrontSpot(item: PlacedFurniture): Pair<Float, Float> {
+    val (fx, fz) = homeGridToWorld(item.gridX, item.gridZ)
+    val (_, extZ) = furnitureHalfExtents(item.kind)
+    val standDist = (extZ + 0.46f).coerceAtLeast(0.68f)
+    val rad = ((item.rotationQuarter % 4) * kotlin.math.PI / 2.0).toFloat()
+    val dx = kotlin.math.sin(rad) * standDist
+    val dz = kotlin.math.cos(rad) * standDist
+    return (fx + dx) to (fz + dz)
+}
+
+fun resolveFurnitureCollision(
+    oldX: Float,
+    oldZ: Float,
+    targetX: Float,
+    targetZ: Float,
+    furniture: List<PlacedFurniture>,
+    radius: Float = 0.26f
+): Pair<Float, Float> {
+    if (furniture.isEmpty()) return targetX to targetZ
+    var rx = targetX
+    var rz = targetZ
+    for (item in furniture) {
+        val (hx, hz) = furnitureRotatedExtents(item.kind, item.rotationQuarter)
+        if (hx <= 0.01f || hz <= 0.01f) continue
+        val (fx, fz) = homeGridToWorld(item.gridX, item.gridZ)
+        val minX = fx - hx - radius
+        val maxX = fx + hx + radius
+        val minZ = fz - hz - radius
+        val maxZ = fz + hz + radius
+        if (rx in minX..maxX && rz in minZ..maxZ) {
+            val wasInside = oldX in minX..maxX && oldZ in minZ..maxZ
+            if (wasInside) {
+                // Escape toward nearest outside face so Sim never stays trapped inside an appliance
+                val dLeft = kotlin.math.abs(rx - minX)
+                val dRight = kotlin.math.abs(maxX - rx)
+                val dTop = kotlin.math.abs(rz - minZ)
+                val dBot = kotlin.math.abs(maxZ - rz)
+                when (minOf(dLeft, dRight, dTop, dBot)) {
+                    dLeft -> rx = minX - 0.03f
+                    dRight -> rx = maxX + 0.03f
+                    dTop -> rz = minZ - 0.03f
+                    else -> rz = maxZ + 0.03f
+                }
+            } else {
+                val prevXClear = oldX !in minX..maxX
+                val prevZClear = oldZ !in minZ..maxZ
+                if (prevXClear && !prevZClear) {
+                    rx = if (oldX < fx) minX - 0.01f else maxX + 0.01f
+                } else if (prevZClear && !prevXClear) {
+                    rz = if (oldZ < fz) minZ - 0.01f else maxZ + 0.01f
+                } else {
+                    if (kotlin.math.abs(rx - fx) > kotlin.math.abs(rz - fz)) {
+                        rx = if (oldX < fx) minX - 0.01f else maxX + 0.01f
+                    } else {
+                        rz = if (oldZ < fz) minZ - 0.01f else maxZ + 0.01f
+                    }
+                }
+            }
+        }
+    }
+    return rx to rz
 }
 
 fun doesLineCrossBox(
@@ -419,7 +535,12 @@ enum class DistrictVenue(
     PUB_ANADOLU("Anadolu Kültür", "Yayınevi · Şiir, Deneme & Felsefe", -38.8f, -17.0f, 7.8f, 6.4f, 6.8f, "#4F6F61", "#EDE6D8", "Cağaloğlu / Babıâli", true, "Anadolu Kültür"),
     PUB_PERA("Pera Edebiyat", "Yayınevi · Çağdaş Roman & Öykü", -24.0f, -31.0f, 8.6f, 6.8f, 8.4f, "#7C3E4F", "#F2E9DF", "Beyoğlu / Pera", true, "Pera Edebiyat"),
     PUB_BOSPHORUS("Bosphorus Kitap", "Yayınevi · Tarihi Kurgu & Anı", 28.5f, -17.0f, 7.8f, 6.4f, 7.8f, "#2F6E7E", "#E7ECF0", "Karaköy / Galata", true, "Bosphorus Kitap"),
-    PUB_MARMARA("Marmara Prestige", "Yayınevi · Çok Satan & Çeviri", 22.0f, -31.0f, 9.0f, 7.0f, 10.6f, "#1B2A38", "#EFE8D6", "Beşiktaş / Boğaz", true, "Marmara Prestige")
+    PUB_MARMARA("Marmara Prestige", "Yayınevi · Çok Satan & Çeviri", 22.0f, -31.0f, 9.0f, 7.0f, 10.6f, "#1B2A38", "#EFE8D6", "Beşiktaş / Boğaz", true, "Marmara Prestige"),
+    HOSPITAL("Moda Hastanesi", "Muayene, enerji & acil şifa", -20.0f, 0.0f, 8.2f, 6.6f, 7.6f, "#D64545", "#F7F9FB", "Kadıköy–Moda"),
+    PHARMACY("Moda Eczanesi", "İlaç, vitamin & hijyen seti", -31.5f, 0.0f, 6.4f, 5.4f, 4.6f, "#2E8B57", "#F6FAF7", "Kadıköy–Moda"),
+    WORKPLACE("İş & Teknoloji Plazası", "İşçi, Gamer & Mühendis çalışma ofisleri", 20.0f, 0.0f, 7.8f, 6.4f, 11.2f, "#2B4C7E", "#DCE4EC", "Merkez Bulvar"),
+    COURTHOUSE("İstanbul Adliyesi", "Hakim davaları & Mal Ayrılığı sözleşmesi", 30.0f, 0.0f, 8.2f, 6.8f, 8.4f, "#8C6B32", "#EFECE6", "Merkez Bulvar"),
+    CINEMA("Moda Sineması", "Vizyon filmleri, patlamış mısır & eğlence", 43.2f, 16.6f, 8.0f, 6.2f, 6.4f, "#8F2438", "#2B2330", "Kadıköy Sahil")
 }
 
 // Compatibility alias for existing panels referencing VenueId/IstanbulDistrict
@@ -540,7 +661,35 @@ data class LocalAccountSummary(
     val money: Long = 0L,
     val reputation: Int = 0,
     val hasProfile: Boolean = false,
-    val isQuickGuest: Boolean = false
+    val isQuickGuest: Boolean = false,
+    val preferredGender: String = GenderIdentity.WOMAN.name
+)
+
+enum class GenderIdentity(val label: String, val icon: String, val pronoun: String) {
+    WOMAN("Kadın", "♀", "O (Kadınsı)"),
+    MAN("Erkek", "♂", "O (Erkeksi)"),
+    NON_BINARY("Non-Binary", "⚧", "Onlar / O"),
+    FLUID("Akışkan / Nötr", "✧", "O")
+}
+
+enum class BodyFrame(val label: String, val desc: String) {
+    FEMININE("Kadınsı Hatlar", "Zarif omuzlar ve kavisli bel"),
+    MASCULINE("Erkeksi Hatlar", "Geniş omuzlar ve düz gövde"),
+    ANDROGYNOUS("Androjen / Nötr", "Dengeli ve nötr hatlar")
+}
+
+enum class ClothingPreference(val label: String) {
+    FEMININE("Feminen"),
+    MASCULINE("Maskülen"),
+    EVERYTHING("Özgür Tarz (Tümü)")
+}
+
+val FACIAL_HAIR_STYLES = listOf(
+    "Yok" to "NONE",
+    "Kirli Sakal" to "STUBBLE",
+    "Bıyık" to "MUSTACHE",
+    "Klasik Sakal" to "BEARD",
+    "Keçi Sakal" to "GOATEE"
 )
 
 data class PlayerProfile(
@@ -548,6 +697,10 @@ data class PlayerProfile(
     val userId: String = "",
     val fullName: String = "",
     val penName: String = "",
+    val gender: String = GenderIdentity.WOMAN.name,
+    val bodyFrame: String = BodyFrame.FEMININE.name,
+    val clothingPreference: String = ClothingPreference.EVERYTHING.name,
+    val facialHair: String = "NONE",
     val background: String = LiteraryBackground.ROMANCI.name,
     val aspiration: String = SimAspiration.BESTSELLER.name,
     val personalityTraits: String = "${SimTrait.CREATIVE.name},${SimTrait.SOCIAL_BUTTERFLY.name},${SimTrait.AMBITIOUS.name}",
@@ -582,6 +735,8 @@ data class PlayerProfile(
     val spouseName: String = "",
     val spouseUid: String = "",
     val weddingVenue: String = "",
+    val spouseMoney: Long = 0L,
+    val prenupSigned: Boolean = false,
     val childName: String = "",
     val childAgeStage: String = "",
     val homeFloorStyle: String = HomeFloorStyle.OAK_PARQUET.name,
@@ -692,10 +847,29 @@ val BINDING_TYPES = listOf("Karton Kapak" to 14, "İplik Dikiş" to 26, "Bez Cil
 val GENRES = listOf("Roman", "Öykü", "Şiir", "Deneme", "Tarihi Kurgu", "Polisiye")
 
 val SKIN_TONES = listOf("#F6DEC8", "#E8BFA0", "#D49B72", "#B87A52", "#8D5538", "#5E3824")
-val HAIR_STYLES = listOf("Kısa" to "SHORT", "Uzun" to "LONG", "Topuz" to "BUN", "Dalgalı" to "WAVY", "Kıvırcık" to "CURLY", "At Kuyruğu" to "PONYTAIL")
+val HAIR_STYLES = listOf(
+    "Kısa" to "SHORT",
+    "Uzun" to "LONG",
+    "Topuz" to "BUN",
+    "Dalgalı" to "WAVY",
+    "Kıvırcık" to "CURLY",
+    "At Kuyruğu" to "PONYTAIL",
+    "Modern Fade" to "FADE",
+    "Küt / Bob" to "BOB",
+    "Bohem Hacimli" to "AFRO"
+)
 val HAIR_COLORS = listOf("#1E1A18", "#3B281E", "#6B432A", "#B27A43", "#8E3A2E", "#7C7D82")
 val EYE_COLORS = listOf("#3B2D22", "#5D4631", "#2F6E5D", "#3B6B9B", "#6B7C88")
-val OUTFIT_STYLES = listOf("Gündelik" to "CASUAL", "Trençkot" to "TRENCH", "Blazer" to "BLAZER", "Kazak" to "SWEATER", "Spor" to "SPORT")
+val OUTFIT_STYLES = listOf(
+    "Gündelik" to "CASUAL",
+    "Trençkot" to "TRENCH",
+    "Blazer" to "BLAZER",
+    "Elbise / Etek" to "DRESS",
+    "Yelek & Gömlek" to "VEST",
+    "Bohem Tunik" to "BOHEMIAN",
+    "Kazak" to "SWEATER",
+    "Spor" to "SPORT"
+)
 val OUTFIT_COLORS = listOf("#A84A35", "#2F6E7E", "#1E2D3D", "#4F6F61", "#8A6D4F", "#7A4A5C", "#D49B38")
 
 data class Manuscript(
@@ -758,6 +932,8 @@ data class PlayerPresence(
     val glassesOn: Boolean = false,
     val spouseName: String = "",
     val platform: String = "",
+    val genderFrame: String = "FEMININE",
+    val facialHair: String = "NONE",
     val updatedAtMs: Long = System.currentTimeMillis()
 )
 
@@ -954,6 +1130,7 @@ sealed interface WorldTapTarget {
     data class NeighborhoodVenue(val venue: DistrictVenue) : WorldTapTarget
     data class StreetCat(val cat: StreetCatState) : WorldTapTarget
     data class Vehicle(val vehicle: VehicleState) : WorldTapTarget
+    data object SwimmingPool : WorldTapTarget
 }
 
 data class StreetCatState(

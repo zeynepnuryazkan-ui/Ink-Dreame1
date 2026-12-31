@@ -58,7 +58,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.model.BodyFrame
+import com.example.data.model.ClothingPreference
 import com.example.data.model.EYE_COLORS
+import com.example.data.model.FACIAL_HAIR_STYLES
+import com.example.data.model.GenderIdentity
 import com.example.data.model.HAIR_COLORS
 import com.example.data.model.HAIR_STYLES
 import com.example.data.model.LiteraryBackground
@@ -87,12 +91,26 @@ import com.example.ui.world.parseHexColor
 fun CharacterCreatorScreen(
     currentUserId: String,
     initialDisplayName: String,
+    initialGender: GenderIdentity = GenderIdentity.WOMAN,
     isSaving: Boolean,
     errorText: String?,
     onCreateProfile: (PlayerProfile) -> Unit
 ) {
-    var fullName by remember { mutableStateOf(initialDisplayName.ifBlank { "Elif Yılmaz" }.take(40)) }
-    var penName by remember { mutableStateOf(fullName.split(" ").firstOrNull().orEmpty().ifBlank { "Elif" }) }
+    var fullName by remember(initialDisplayName) { mutableStateOf(initialDisplayName.ifBlank { "Elif Yılmaz" }.take(40)) }
+    var penName by remember(fullName) { mutableStateOf(fullName.split(" ").firstOrNull().orEmpty().ifBlank { "Elif" }) }
+    var gender by remember(initialGender) { mutableStateOf(initialGender) }
+    var bodyFrame by remember(initialGender) {
+        mutableStateOf(
+            when (initialGender) {
+                GenderIdentity.MAN -> BodyFrame.MASCULINE
+                GenderIdentity.NON_BINARY, GenderIdentity.FLUID -> BodyFrame.ANDROGYNOUS
+                GenderIdentity.WOMAN -> BodyFrame.FEMININE
+            }
+        )
+    }
+    var clothingPreference by remember { mutableStateOf(ClothingPreference.EVERYTHING) }
+    var facialHair by remember { mutableStateOf("NONE") }
+
     var background by remember { mutableStateOf(LiteraryBackground.ROMANCI) }
     var aspiration by remember { mutableStateOf(SimAspiration.SOULMATE) }
     var career by remember { mutableStateOf(SimCareer.WRITER) }
@@ -117,7 +135,8 @@ fun CharacterCreatorScreen(
 
     val appearance = remember(
         skinTone, hairStyle, hairColor, eyeColor, outfitStyle, outfitColor,
-        glassesOn, bodyHeight, bodyBuild, shoulderWidth, faceRoundness
+        glassesOn, bodyHeight, bodyBuild, shoulderWidth, faceRoundness,
+        bodyFrame, facialHair
     ) {
         SimAppearanceParams(
             skinTone = skinTone,
@@ -130,7 +149,9 @@ fun CharacterCreatorScreen(
             bodyHeight = bodyHeight,
             bodyBuild = bodyBuild,
             shoulderWidth = shoulderWidth,
-            faceRoundness = faceRoundness
+            faceRoundness = faceRoundness,
+            genderFrame = bodyFrame.name,
+            facialHair = facialHair
         )
     }
 
@@ -254,6 +275,105 @@ fun CharacterCreatorScreen(
                 )
             }
 
+            // Gender Identity & Expression (The Sims 4 style diversity)
+            SectionTitle("Cinsiyet Kimliği")
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState())
+            ) {
+                GenderIdentity.entries.forEach { g ->
+                    val isSel = gender == g
+                    FilterChip(
+                        selected = isSel,
+                        onClick = {
+                            gender = g
+                            when (g) {
+                                GenderIdentity.WOMAN -> bodyFrame = BodyFrame.FEMININE
+                                GenderIdentity.MAN -> bodyFrame = BodyFrame.MASCULINE
+                                GenderIdentity.NON_BINARY -> bodyFrame = BodyFrame.ANDROGYNOUS
+                                GenderIdentity.FLUID -> {}
+                            }
+                        },
+                        label = { Text("${g.icon} ${g.label}") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = InkNavy,
+                            selectedLabelColor = ParchmentLight
+                        )
+                    )
+                }
+            }
+            Text(
+                text = "Zamir / Hitap: ${gender.pronoun}",
+                style = MaterialTheme.typography.labelSmall,
+                color = InkMuted
+            )
+
+            SectionTitle("Fiziksel Beden Hatları")
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState())
+            ) {
+                BodyFrame.entries.forEach { frame ->
+                    val isSel = bodyFrame == frame
+                    FilterChip(
+                        selected = isSel,
+                        onClick = { bodyFrame = frame },
+                        label = { Text(frame.label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Terracotta,
+                            selectedLabelColor = ParchmentLight
+                        )
+                    )
+                }
+            }
+            Text(
+                text = bodyFrame.desc,
+                style = MaterialTheme.typography.labelSmall,
+                color = InkMuted
+            )
+
+            SectionTitle("Kıyafet Tercihi")
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState())
+            ) {
+                ClothingPreference.entries.forEach { pref ->
+                    FilterChip(
+                        selected = clothingPreference == pref,
+                        onClick = { clothingPreference = pref },
+                        label = { Text(pref.label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MarmaraTeal,
+                            selectedLabelColor = Color.White
+                        ),
+                        modifier = Modifier.testTag("clothing_pref_${pref.name.lowercase()}")
+                    )
+                }
+            }
+            Text(
+                text = "Tercihine göre öne çıkan stiller gösterilir, yine de tüm kıyafetleri giyebilirsin.",
+                style = MaterialTheme.typography.labelSmall,
+                color = InkMuted
+            )
+
+            SectionTitle("Sakal & Bıyık")
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState())
+            ) {
+                FACIAL_HAIR_STYLES.forEach { (label, code) ->
+                    FilterChip(
+                        selected = facialHair == code,
+                        onClick = { facialHair = code },
+                        label = { Text(label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = BrassGold,
+                            selectedLabelColor = InkNavy
+                        )
+                    )
+                }
+            }
+
             // 3D Body & Facial Proportions
             SectionTitle("3D Vücut & Yüz Ölçüleri")
             Surface(
@@ -374,11 +494,24 @@ fun CharacterCreatorScreen(
             ColorSwatchRow(EYE_COLORS, eyeColor) { eyeColor = it }
 
             SectionTitle("Kıyafet Stili")
+            val orderedOutfits = remember(clothingPreference) {
+                when (clothingPreference) {
+                    ClothingPreference.FEMININE -> {
+                        val pref = setOf("DRESS", "BOHEMIAN", "TRENCH", "CASUAL")
+                        OUTFIT_STYLES.sortedBy { if (it.second in pref) 0 else 1 }
+                    }
+                    ClothingPreference.MASCULINE -> {
+                        val pref = setOf("VEST", "BLAZER", "CASUAL", "SPORT")
+                        OUTFIT_STYLES.sortedBy { if (it.second in pref) 0 else 1 }
+                    }
+                    ClothingPreference.EVERYTHING -> OUTFIT_STYLES
+                }
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.horizontalScroll(rememberScrollState())
             ) {
-                OUTFIT_STYLES.forEach { (label, code) ->
+                orderedOutfits.forEach { (label, code) ->
                     FilterChip(
                         selected = outfitStyle == code,
                         onClick = { outfitStyle = code },
@@ -442,6 +575,10 @@ fun CharacterCreatorScreen(
                             userId = currentUserId,
                             fullName = fullName.trim().ifBlank { "Elif Yılmaz" },
                             penName = penName.trim().ifBlank { fullName.trim().ifBlank { "Elif" } },
+                            gender = gender.name,
+                            bodyFrame = bodyFrame.name,
+                            clothingPreference = clothingPreference.name,
+                            facialHair = facialHair,
                             background = background.name,
                             aspiration = aspiration.name,
                             personalityTraits = selectedTraits.joinToString(",") { it.name },

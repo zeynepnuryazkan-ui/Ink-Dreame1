@@ -15,7 +15,12 @@ import com.example.data.model.HOME_TILE_SIZE
 import com.example.data.model.HomeFloorStyle
 import com.example.data.model.HomeWallSegment
 import com.example.data.model.HomeWallStyle
+import com.example.data.model.POOL_CENTER_X
+import com.example.data.model.POOL_CENTER_Z
+import com.example.data.model.POOL_HALF_D
+import com.example.data.model.POOL_HALF_W
 import com.example.data.model.PlacedFurniture
+import com.example.data.model.PlayerPresence
 import com.example.data.model.PlayerProfile
 import com.example.data.model.RoutineActivity
 import com.example.data.model.SimMood
@@ -48,6 +53,7 @@ data class WorldRenderSnapshot(
     val isSleeping: Boolean,
     val simMood: SimMood,
     val simNpcs: List<SimNpcState>,
+    val onlineOthers: List<PlayerPresence> = emptyList(),
     val walls: List<HomeWallSegment>,
     val furniture: List<PlacedFurniture>,
     val vehicles: List<VehicleState>,
@@ -74,6 +80,7 @@ sealed interface RayPickResult {
     data class PickedHomeTile(val gx: Int, val gz: Int) : RayPickResult
     data class PickedVenue(val venue: DistrictVenue) : RayPickResult
     data class PickedVehicle(val vehicle: VehicleState) : RayPickResult
+    data object PickedPool : RayPickResult
     data class PickedGround(val x: Float, val z: Float) : RayPickResult
 }
 
@@ -185,7 +192,9 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             wallVisibility = snap.wallVisibility,
             isBuildMode = snap.isBuildMode,
             camX = camX,
-            camZ = camZ
+            camZ = camZ,
+            homeTier = snap.profile.homeTier,
+            timeSec = snap.timeSec
         )
 
         // 3. Detailed 3D Furniture
@@ -201,6 +210,20 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
 
         // 4. Autonomous NPC Sims + Spouse + Child
         for (npc in snap.simNpcs) {
+            val npcGenderFrame = when {
+                npc.isChild -> "ANDROGYNOUS"
+                npc.npcId in listOf("npc_defne", "npc_zeynep") -> "FEMININE"
+                npc.npcId in listOf("npc_mert", "npc_caner") -> "MASCULINE"
+                npc.npcId == "npc_emre" -> "ANDROGYNOUS"
+                npc.outfitStyle == "DRESS" -> "FEMININE"
+                else -> "ANDROGYNOUS"
+            }
+            val npcFacialHair = when (npc.npcId) {
+                "npc_mert" -> "BEARD"
+                "npc_caner" -> "STUBBLE"
+                "npc_emre" -> "MUSTACHE"
+                else -> "NONE"
+            }
             val npcAppear = SimAppearanceParams(
                 skinTone = npc.skinTone,
                 hairStyle = npc.hairStyle,
@@ -208,11 +231,13 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                 eyeColor = "#3B2D22",
                 outfitStyle = npc.outfitStyle,
                 outfitColor = npc.outfitColor,
-                glassesOn = false,
+                glassesOn = npc.npcId == "npc_defne" || npc.npcId == "npc_zeynep",
                 bodyHeight = if (npc.isChild) 0.68f else npc.bodyHeight,
                 bodyBuild = npc.bodyBuild,
                 shoulderWidth = 1.0f,
-                faceRoundness = 1.0f
+                faceRoundness = 1.0f,
+                genderFrame = npcGenderFrame,
+                facialHair = npcFacialHair
             )
             val moving = npc.routine == RoutineActivity.STROLL || npc.routine == RoutineActivity.PLAY
             val sleeping = npc.routine == RoutineActivity.SLEEP
@@ -242,6 +267,43 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             )
         }
 
+        // 4b. Live Other Writers & Players in Istanbul (Real-time 3D Presence)
+        for (other in snap.onlineOthers) {
+            if (other.userId == snap.profile.userId || other.userId.startsWith("npc_")) continue
+            val otherAppear = SimAppearanceParams(
+                skinTone = other.skinTone,
+                hairStyle = other.hairStyle,
+                hairColor = other.hairColor,
+                eyeColor = "#3B2D22",
+                outfitStyle = other.outfitStyle,
+                outfitColor = other.outfitColor,
+                glassesOn = other.glassesOn,
+                bodyHeight = 1.0f,
+                bodyBuild = 1.0f,
+                shoulderWidth = 1.0f,
+                faceRoundness = 1.0f,
+                genderFrame = other.genderFrame,
+                facialHair = other.facialHair
+            )
+            simRenderer.drawSim(
+                vpMatrix = vpMatrix,
+                x = other.posX.toFloat(),
+                y = 0.05f,
+                z = other.posZ.toFloat(),
+                facingRad = other.facing.toFloat(),
+                appearance = otherAppear,
+                walkPhase = snap.timeSec * 4.6f + other.posX.toFloat(),
+                isMoving = false,
+                isRunning = false,
+                isSeated = other.seatedTyping,
+                isSleeping = false,
+                isTalking = false,
+                timeSec = snap.timeSec,
+                plumbobColorHex = "#2F6E7E", // Signature turquoise plumbob for fellow writers
+                mood = SimMood.HAPPY
+            )
+        }
+
         // 5. Active Player Sim with anatomical customization + floating Plumbob
         // (Hidden inside car/taxi cabin; shown standing on upper deck when riding the ferry!)
         val inCarCabin = snap.activeVehicleKind == VehicleKind.CAR || snap.activeVehicleKind == VehicleKind.TAXI
@@ -258,7 +320,9 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                 bodyHeight = p.bodyHeight,
                 bodyBuild = p.bodyBuild,
                 shoulderWidth = p.shoulderWidth,
-                faceRoundness = p.faceRoundness
+                faceRoundness = p.faceRoundness,
+                genderFrame = p.bodyFrame,
+                facialHair = p.facialHair
             )
             val playerY = if (snap.activeVehicleKind == VehicleKind.FERRY) 1.88f + snap.activeVehicleBob else 0.05f
             simRenderer.drawSim(
@@ -286,10 +350,17 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
         val inv = invVpMatrix.copyOf()
         val ray = GlMath.unprojectRay(screenX, screenY, viewW, viewH, inv) ?: return null
 
-        // In Build Mode: check wall edges first if close, then furniture boxes, then home tiles
+        // In Build Mode: ray-pick standing 3D wall segments AND furniture by closest ray distance, then fallback to floor grid edges/tiles
         if (snap.isBuildMode) {
-            val furnHit = pickFurniture(ray, snap.furniture)
-            if (furnHit != null) return RayPickResult.PickedFurniture(furnHit)
+            val wallRayHit = pickStandingWallSegment(ray, snap.walls, snap.wallVisibility, camPos[0], camPos[2])
+            val furnRayHit = pickFurnitureWithDist(ray, snap.furniture)
+            when {
+                wallRayHit != null && furnRayHit != null -> {
+                    return if (wallRayHit.first <= furnRayHit.first) wallRayHit.second else RayPickResult.PickedFurniture(furnRayHit.second)
+                }
+                wallRayHit != null -> return wallRayHit.second
+                furnRayHit != null -> return RayPickResult.PickedFurniture(furnRayHit.second)
+            }
 
             val groundHit = GlMath.rayIntersectGround(ray, 0.05f)
             if (groundHit != null) {
@@ -344,6 +415,15 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
         val furnHit = pickFurniture(ray, snap.furniture)
         if (furnHit != null) return RayPickResult.PickedFurniture(furnHit)
 
+        if (snap.profile.homeTier >= 4) {
+            val poolT = GlMath.rayIntersectBox(
+                ray,
+                POOL_CENTER_X - POOL_HALF_W - 0.35f, 0f, POOL_CENTER_Z - POOL_HALF_D - 0.35f,
+                POOL_CENTER_X + POOL_HALF_W + 0.35f, 0.9f, POOL_CENTER_Z + POOL_HALF_D + 0.35f
+            )
+            if (poolT != null) return RayPickResult.PickedPool
+        }
+
         for (venue in DistrictVenue.entries) {
             val t = GlMath.rayIntersectBox(
                 ray,
@@ -355,6 +435,58 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
 
         val ground = GlMath.rayIntersectGround(ray, 0.05f) ?: return null
         return RayPickResult.PickedGround(ground.first, ground.second)
+    }
+
+    private fun pickStandingWallSegment(
+        ray: Ray3D,
+        walls: List<HomeWallSegment>,
+        wallVisibility: WallVisibilityMode,
+        camX: Float,
+        camZ: Float
+    ): Pair<Float, RayPickResult.PickedWallEdge>? {
+        var bestT = Float.MAX_VALUE
+        var bestHit: RayPickResult.PickedWallEdge? = null
+        val camVecX = camX - HOME_LOT_CENTER_X
+        val camVecZ = camZ - HOME_LOT_CENTER_Z
+        val halfSpan = HOME_TILE_SIZE * 0.5f + 0.08f
+        val halfThick = 0.24f // generous touch margin for tapping walls
+        for (w in walls) {
+            val (wx, wz) = wallEdgeWorldCenter(w.gridX, w.gridZ, w.orientation)
+            val dot = (wx - HOME_LOT_CENTER_X) * camVecX + (wz - HOME_LOT_CENTER_Z) * camVecZ
+            val isFrontFacing = dot > 10.5f
+            val wallH = when (wallVisibility) {
+                WallVisibilityMode.FULL -> 2.75f
+                WallVisibilityMode.DOWN -> 0.48f
+                WallVisibilityMode.CUTAWAY -> if (isFrontFacing) 0.58f else 2.75f
+            }
+            val hx = if (w.orientation == WallOrientation.NORTH) halfSpan else halfThick
+            val hz = if (w.orientation == WallOrientation.NORTH) halfThick else halfSpan
+            val t = GlMath.rayIntersectBox(ray, wx - hx, 0f, wz - hz, wx + hx, wallH, wz + hz)
+            if (t != null && t < bestT) {
+                bestT = t
+                bestHit = RayPickResult.PickedWallEdge(w.gridX, w.gridZ, w.orientation, w)
+            }
+        }
+        return bestHit?.let { bestT to it }
+    }
+
+    private fun pickFurnitureWithDist(ray: Ray3D, items: List<PlacedFurniture>): Pair<Float, PlacedFurniture>? {
+        var bestT = Float.MAX_VALUE
+        var best: PlacedFurniture? = null
+        for (item in items) {
+            val (fx, fz) = homeGridToWorld(item.gridX, item.gridZ)
+            val half = HOME_TILE_SIZE * 0.44f
+            val t = GlMath.rayIntersectBox(
+                ray,
+                fx - half, 0f, fz - half,
+                fx + half, 1.65f, fz + half
+            )
+            if (t != null && t < bestT) {
+                bestT = t
+                best = item
+            }
+        }
+        return best?.let { bestT to it }
     }
 
     private fun pickFurniture(ray: Ray3D, items: List<PlacedFurniture>): PlacedFurniture? {

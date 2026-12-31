@@ -18,7 +18,9 @@ data class SimAppearanceParams(
     val bodyHeight: Float = 1.0f,
     val bodyBuild: Float = 1.0f,
     val shoulderWidth: Float = 1.0f,
-    val faceRoundness: Float = 1.0f
+    val faceRoundness: Float = 1.0f,
+    val genderFrame: String = "FEMININE",
+    val facialHair: String = "NONE"
 )
 
 /**
@@ -26,7 +28,7 @@ data class SimAppearanceParams(
  * Uses a true parent-child joint hierarchy (root -> pelvis -> spine -> shoulders/neck/head;
  * root -> hip -> knee -> ankle -> foot) so joints remain tightly aligned across every pose,
  * with balanced leg-to-torso ratios, healthy waist proportions, natural motion, and crisp,
- * mood-driven facial expressions with readable eyes and blinking.
+ * mood-driven facial expressions with readable eyes, blinking, and gender diversity.
  */
 class Sim3DRenderer(
     private val shader: GlShaderProgram,
@@ -87,15 +89,16 @@ class Sim3DRenderer(
         val trousers = if (appearance.outfitStyle == "SPORT") sportPantsCol else pantsCol
         val trouserDark = GlMath.shadeRgba(trousers, 0.82f)
 
-        // Balanced stylized proportions — forbid extreme/unnatural morphs
+        // Balanced stylized proportions according to chosen gender frame
+        val isFem = appearance.genderFrame == "FEMININE"
+        val isMasc = appearance.genderFrame == "MASCULINE"
         val hScale = appearance.bodyHeight.coerceIn(0.68f, 1.12f)
         val build = appearance.bodyBuild.coerceIn(0.88f, 1.18f)
-        val shW = appearance.shoulderWidth.coerceIn(0.92f, 1.14f)
+        val shW = (appearance.shoulderWidth * if (isMasc) 1.06f else if (isFem) 0.96f else 1.0f).coerceIn(0.90f, 1.18f)
         val faceR = appearance.faceRoundness.coerceIn(0.90f, 1.12f)
-        // Guarantee healthy waist width proportional to shoulders & hips (no impossible wasp-waist)
         val chestW = 0.37f * build * shW
-        val hipW = 0.365f * build
-        val waistW = maxOf(0.325f * build, minOf(chestW, hipW) * 0.88f)
+        val hipW = 0.365f * build * (if (isFem) 1.04f else if (isMasc) 0.95f else 1.0f)
+        val waistW = maxOf(0.320f * build, minOf(chestW, hipW) * (if (isFem) 0.86f else 0.91f))
 
         // Soft grounded contact shadow beneath feet
         if (!isSleeping) {
@@ -260,6 +263,48 @@ class Sim3DRenderer(
                 Matrix.translateM(partMat, 0, 0f, 0.27f + breath, 0.112f * build)
                 Matrix.scaleM(partMat, 0, chestW * 0.90f, 0.055f, 0.028f)
                 shader.drawMesh(meshes.cube, vpMatrix, partMat, whiteCol, specular = 0.15f)
+            }
+            "DRESS" -> {
+                // Elegant flowing dress/skirt over pelvis down past thighs
+                copyMat(partMat, pelvisMat)
+                Matrix.translateM(partMat, 0, 0f, -0.14f, 0f)
+                Matrix.scaleM(partMat, 0, hipW * 1.16f, 0.42f, 0.28f * build)
+                shader.drawMesh(meshes.cylinder, vpMatrix, partMat, outfitDark, specular = 0.16f)
+                // Feminine neckline & bodice accent
+                copyMat(partMat, spineMat)
+                Matrix.translateM(partMat, 0, 0f, 0.36f + breath, 0.088f * build)
+                Matrix.scaleM(partMat, 0, chestW * 0.72f, 0.045f, 0.024f)
+                shader.drawMesh(meshes.sphere, vpMatrix, partMat, outfitLight, specular = 0.22f)
+            }
+            "VEST" -> {
+                // White inner shirt body
+                copyMat(partMat, spineMat)
+                Matrix.translateM(partMat, 0, 0f, 0.28f + breath, 0.104f * build)
+                Matrix.scaleM(partMat, 0, chestW * 0.88f, 0.28f, 0.034f)
+                shader.drawMesh(meshes.cube, vpMatrix, partMat, whiteCol, specular = 0.1f)
+                // Tailored dark vest overlay
+                copyMat(partMat, spineMat)
+                Matrix.translateM(partMat, 0, 0f, 0.25f + breath, 0.098f * build)
+                Matrix.scaleM(partMat, 0, chestW * 0.96f, 0.22f, 0.036f)
+                shader.drawMesh(meshes.cube, vpMatrix, partMat, outfitDark, specular = 0.20f)
+                // Silk necktie / cravat
+                copyMat(partMat, spineMat)
+                Matrix.translateM(partMat, 0, 0f, 0.33f + breath, 0.118f * build)
+                Matrix.scaleM(partMat, 0, 0.032f, 0.14f, 0.016f)
+                shader.drawMesh(meshes.cube, vpMatrix, partMat, brassCol, specular = 0.35f)
+            }
+            "BOHEMIAN" -> {
+                // Artistic draped scarf & tunic
+                copyMat(partMat, spineMat)
+                Matrix.translateM(partMat, 0, 0f, 0.39f + breath, 0.012f)
+                Matrix.scaleM(partMat, 0, chestW * 1.10f, 0.14f, 0.23f * build)
+                shader.drawMesh(meshes.torsoMesh, vpMatrix, partMat, outfitLight, specular = 0.15f)
+                // Scarf sash hanging across chest
+                copyMat(partMat, spineMat)
+                Matrix.translateM(partMat, 0, 0.065f, 0.22f + breath, 0.108f * build)
+                Matrix.rotateM(partMat, 0, -14f, 0f, 0f, 1f)
+                Matrix.scaleM(partMat, 0, 0.048f, 0.26f, 0.022f)
+                shader.drawMesh(meshes.cube, vpMatrix, partMat, brassCol, specular = 0.18f)
             }
         }
 
@@ -485,7 +530,10 @@ class Sim3DRenderer(
             shader.drawMesh(meshes.cube, vpMatrix, partMat, brassCol, specular = 0.75f)
         }
 
-        // --- 6 SCULPTED 3D HAIRSTYLES ---
+        // --- 3D FACIAL HAIR ---
+        drawFacialHair(vpMatrix, appearance.facialHair, hair, faceR)
+
+        // --- 9 SCULPTED 3D HAIRSTYLES ---
         drawHairstyle(vpMatrix, appearance.hairStyle, hair, faceR)
 
         // --- FLOATING 3D SIMS PLUMBOB ---
@@ -675,6 +723,50 @@ class Sim3DRenderer(
                 Matrix.scaleM(partMat, 0, 0.105f, 0.27f, 0.105f)
                 shader.drawMesh(meshes.limbTapered, vpMatrix, partMat, hairDark, specular = 0.22f)
             }
+            "FADE" -> {
+                // Modern textured fade — close-cropped sides with textured top
+                copyMat(partMat, headMat)
+                Matrix.translateM(partMat, 0, 0f, 0.142f, 0.028f)
+                Matrix.scaleM(partMat, 0, 0.205f * faceR, 0.118f, 0.205f)
+                shader.drawMesh(meshes.capsule, vpMatrix, partMat, hairDark, specular = 0.25f)
+                copyMat(partMat, headMat)
+                Matrix.translateM(partMat, 0, 0f, 0.165f, 0.052f)
+                Matrix.scaleM(partMat, 0, 0.165f * faceR, 0.065f, 0.145f)
+                shader.drawMesh(meshes.sphere, vpMatrix, partMat, hair, specular = 0.28f)
+            }
+            "BOB" -> {
+                // Classic clean chin-length bob
+                copyMat(partMat, headMat)
+                Matrix.translateM(partMat, 0, 0f, -0.045f, -0.065f)
+                Matrix.scaleM(partMat, 0, 0.315f * faceR, 0.27f, 0.225f)
+                shader.drawMesh(meshes.sphere, vpMatrix, partMat, hairDark, specular = 0.22f)
+                for (side in floatArrayOf(-1f, 1f)) {
+                    copyMat(partMat, headMat)
+                    Matrix.translateM(partMat, 0, side * 0.138f * faceR, -0.055f, 0.022f)
+                    Matrix.scaleM(partMat, 0, 0.075f, 0.21f, 0.095f)
+                    shader.drawMesh(meshes.capsule, vpMatrix, partMat, hair, specular = 0.2f)
+                }
+            }
+            "AFRO" -> {
+                // Voluminous rich artistic curls
+                val offsets = arrayOf(
+                    floatArrayOf(-0.14f, 0.12f, 0.02f),
+                    floatArrayOf(0.14f, 0.12f, 0.02f),
+                    floatArrayOf(-0.16f, 0.02f, -0.04f),
+                    floatArrayOf(0.16f, 0.02f, -0.04f),
+                    floatArrayOf(0f, 0.190f, 0.0f),
+                    floatArrayOf(0f, 0.095f, -0.15f),
+                    floatArrayOf(-0.11f, -0.02f, -0.13f),
+                    floatArrayOf(0.11f, -0.02f, -0.13f),
+                    floatArrayOf(0f, 0.145f, 0.09f)
+                )
+                for (o in offsets) {
+                    copyMat(partMat, headMat)
+                    Matrix.translateM(partMat, 0, o[0] * faceR, o[1], o[2])
+                    Matrix.scaleM(partMat, 0, 0.155f, 0.155f, 0.155f)
+                    shader.drawMesh(meshes.sphere, vpMatrix, partMat, hairDark, specular = 0.14f)
+                }
+            }
             else -> {
                 // WAVY: fuller balanced side + back waves framing face nicely
                 copyMat(partMat, headMat)
@@ -687,6 +779,55 @@ class Sim3DRenderer(
                     Matrix.scaleM(partMat, 0, 0.090f, 0.18f, 0.115f)
                     shader.drawMesh(meshes.sphere, vpMatrix, partMat, hairDark, specular = 0.2f)
                 }
+            }
+        }
+    }
+
+    private fun drawFacialHair(
+        vpMatrix: FloatArray,
+        style: String,
+        hairColor: FloatArray,
+        faceR: Float
+    ) {
+        if (style == "NONE") return
+        val beardCol = GlMath.shadeRgba(hairColor, 0.88f)
+        when (style) {
+            "STUBBLE" -> {
+                // Soft 5 o'clock shadow on chin and jaw
+                copyMat(partMat, headMat)
+                Matrix.translateM(partMat, 0, 0f, -0.088f, 0.075f)
+                Matrix.scaleM(partMat, 0, 0.185f * faceR, 0.095f, 0.135f)
+                shader.drawMesh(meshes.sphere, vpMatrix, partMat, beardCol, specular = 0.02f)
+            }
+            "MUSTACHE" -> {
+                // Crisp styled mustache above upper lip
+                copyMat(partMat, headMat)
+                Matrix.translateM(partMat, 0, 0f, -0.052f, 0.136f)
+                Matrix.scaleM(partMat, 0, 0.092f, 0.018f, 0.024f)
+                shader.drawMesh(meshes.capsule, vpMatrix, partMat, beardCol, specular = 0.12f)
+            }
+            "BEARD" -> {
+                // Full sculpted beard around jaw and chin
+                copyMat(partMat, headMat)
+                Matrix.translateM(partMat, 0, 0f, -0.096f, 0.082f)
+                Matrix.scaleM(partMat, 0, 0.205f * faceR, 0.125f, 0.155f)
+                shader.drawMesh(meshes.sphere, vpMatrix, partMat, beardCol, specular = 0.08f)
+                // Mustache connector
+                copyMat(partMat, headMat)
+                Matrix.translateM(partMat, 0, 0f, -0.052f, 0.136f)
+                Matrix.scaleM(partMat, 0, 0.095f, 0.020f, 0.024f)
+                shader.drawMesh(meshes.capsule, vpMatrix, partMat, beardCol, specular = 0.10f)
+            }
+            "GOATEE" -> {
+                // Neat goatee on chin and under lip
+                copyMat(partMat, headMat)
+                Matrix.translateM(partMat, 0, 0f, -0.098f, 0.122f)
+                Matrix.scaleM(partMat, 0, 0.065f, 0.055f, 0.038f)
+                shader.drawMesh(meshes.capsule, vpMatrix, partMat, beardCol, specular = 0.10f)
+                copyMat(partMat, headMat)
+                Matrix.translateM(partMat, 0, 0f, -0.052f, 0.136f)
+                Matrix.scaleM(partMat, 0, 0.078f, 0.018f, 0.022f)
+                shader.drawMesh(meshes.capsule, vpMatrix, partMat, beardCol, specular = 0.10f)
             }
         }
     }

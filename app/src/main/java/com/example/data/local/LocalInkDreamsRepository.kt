@@ -61,10 +61,13 @@ class LocalInkDreamsRepository(
                     money = p?.money ?: 0L,
                     reputation = p?.reputation ?: 0,
                     hasProfile = p != null,
-                    isQuickGuest = acc.isQuickGuest
+                    isQuickGuest = acc.isQuickGuest,
+                    preferredGender = acc.preferredGender
                 )
             }
         }
+
+    suspend fun getAccountSummary(userId: String): LocalAccountEntity? = dao.getAccountById(userId)
 
     suspend fun loginInGame(username: String, password: String): Result<String> {
         return try {
@@ -97,7 +100,8 @@ class LocalInkDreamsRepository(
     suspend fun registerInGame(
         username: String,
         displayName: String,
-        password: String
+        password: String,
+        preferredGender: String = "WOMAN"
     ): Result<String> {
         return try {
             ensureWorldSeeded()
@@ -121,7 +125,8 @@ class LocalInkDreamsRepository(
                 passwordHash = hashPassword(password, salt),
                 salt = salt,
                 isQuickGuest = false,
-                createdAtMs = System.currentTimeMillis()
+                createdAtMs = System.currentTimeMillis(),
+                preferredGender = preferredGender
             )
             dao.upsertAccount(account)
             dao.setActiveSession(ActiveSessionEntity(id = 1, activeUserId = uid))
@@ -165,6 +170,32 @@ class LocalInkDreamsRepository(
                 ?: return Result.failure(IllegalArgumentException("Kayıtlı hesap bulunamadı."))
             dao.setActiveSession(ActiveSessionEntity(id = 1, activeUserId = account.userId))
             Result.success(account.userId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun activateCloudAccount(uid: String, displayName: String): Result<String> {
+        return try {
+            ensureWorldSeeded()
+            val existing = dao.getAccountById(uid)
+            if (existing == null) {
+                val cleanName = displayName.trim().ifBlank { "Bulut Yazarı" }.take(40)
+                val account = LocalAccountEntity(
+                    userId = uid,
+                    username = "cloud_${uid.take(8).lowercase()}",
+                    displayName = cleanName,
+                    passwordHash = "",
+                    salt = "",
+                    isQuickGuest = false,
+                    createdAtMs = System.currentTimeMillis()
+                )
+                dao.upsertAccount(account)
+            }
+            dao.setActiveSession(ActiveSessionEntity(id = 1, activeUserId = uid))
+            Result.success(uid)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -679,11 +710,13 @@ class LocalInkDreamsRepository(
                 spouseName = (fields["spouseName"] as? String)?.take(50) ?: current.spouseName,
                 spouseUid = (fields["spouseUid"] as? String)?.take(128) ?: current.spouseUid,
                 weddingVenue = (fields["weddingVenue"] as? String)?.take(60) ?: current.weddingVenue,
+                spouseMoney = (fields["spouseMoney"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: current.spouseMoney,
+                prenupSigned = (fields["prenupSigned"] as? Boolean) ?: current.prenupSigned,
                 childName = (fields["childName"] as? String)?.take(50) ?: current.childName,
                 childAgeStage = (fields["childAgeStage"] as? String)?.take(30) ?: current.childAgeStage,
                 homeFloorStyle = (fields["homeFloorStyle"] as? String)?.take(40) ?: current.homeFloorStyle,
                 homeWallStyle = (fields["homeWallStyle"] as? String)?.take(40) ?: current.homeWallStyle,
-                homeTier = (fields["homeTier"] as? Number)?.toInt()?.coerceIn(1, 3) ?: current.homeTier,
+                homeTier = (fields["homeTier"] as? Number)?.toInt()?.coerceIn(1, 5) ?: current.homeTier,
                 posX = (fields["posX"] as? Number)?.toDouble() ?: current.posX,
                 posZ = (fields["posZ"] as? Number)?.toDouble() ?: current.posZ,
                 facing = (fields["facing"] as? Number)?.toDouble() ?: current.facing,
@@ -784,28 +817,28 @@ class LocalInkDreamsRepository(
         senderId: String,
         senderName: String,
         text: String,
-        kind: String = "CHAT"
-    ): Result<Unit> {
+        kind: String = "CHAT",
+        triggerNpcReply: Boolean = true
+    ): Result<ChatMessage> {
         return try {
             val trimmed = text.trim().take(280)
             require(trimmed.isNotEmpty()) { "Mesaj boş olamaz." }
             val now = System.currentTimeMillis()
             val msgId = "msg_${now}_${UUID.randomUUID().toString().take(6)}"
-            dao.insertChatMessage(
-                ChatMessageEntity(
-                    id = msgId,
-                    channelId = "moda_square",
-                    senderId = senderId,
-                    senderName = senderName.trim().take(50).ifBlank { "Sim" },
-                    text = trimmed,
-                    messageKind = kind,
-                    createdAtMs = now
-                )
+            val entity = ChatMessageEntity(
+                id = msgId,
+                channelId = "moda_square",
+                senderId = senderId,
+                senderName = senderName.trim().take(50).ifBlank { "Sim" },
+                text = trimmed,
+                messageKind = kind,
+                createdAtMs = now
             )
-            if (kind == "CHAT") {
+            dao.insertChatMessage(entity)
+            if (kind == "CHAT" && triggerNpcReply) {
                 scheduleNpcChatReply(senderName, trimmed)
             }
-            Result.success(Unit)
+            Result.success(entity.toModel())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -854,7 +887,7 @@ class LocalInkDreamsRepository(
         ringName: String = "",
         venueName: String = "",
         note: String = ""
-    ): Result<Unit> {
+    ): Result<SocialEvent> {
         return try {
             require(toUid.isNotBlank() && toUid != fromUid) { "Geçerli bir Sim seçmelisin." }
             val now = System.currentTimeMillis()
@@ -877,7 +910,7 @@ class LocalInkDreamsRepository(
             if (toUid.startsWith("npc_")) {
                 scheduleNpcSocialResponse(event)
             }
-            Result.success(Unit)
+            Result.success(event.toModel())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -898,6 +931,7 @@ class LocalInkDreamsRepository(
                             spouseName = ev.toName,
                             spouseUid = ev.toUid,
                             weddingVenue = ev.venueName,
+                            spouseMoney = if (profile.spouseMoney == 0L) 34_000L else profile.spouseMoney,
                             reputation = profile.reputation + 15,
                             updatedAtMs = now
                         )
@@ -907,20 +941,55 @@ class LocalInkDreamsRepository(
         }
     }
 
-    suspend fun respondToSocialEvent(eventId: String, accept: Boolean): Result<Unit> {
+    suspend fun respondToSocialEvent(event: SocialEvent, accept: Boolean): Result<SocialEvent> {
         return try {
-            val current = dao.getSocialEvent(eventId)
-                ?: return Result.failure(IllegalArgumentException("Etkinlik bulunamadı."))
+            val current = dao.getSocialEvent(event.id)
             val newStatus = if (accept) "ACCEPTED" else "DECLINED"
-            dao.upsertSocialEvent(
-                current.copy(status = newStatus, updatedAtMs = System.currentTimeMillis())
-            )
-            Result.success(Unit)
+            val now = System.currentTimeMillis()
+            val updatedEntity = if (current != null) {
+                current.copy(status = newStatus, updatedAtMs = now)
+            } else {
+                SocialEventEntity(
+                    id = event.id,
+                    fromUid = event.fromUid,
+                    fromName = event.fromName,
+                    toUid = event.toUid,
+                    toName = event.toName,
+                    eventType = event.eventType,
+                    status = newStatus,
+                    ringName = event.ringName,
+                    venueName = event.venueName,
+                    note = event.note,
+                    createdAtMs = event.createdAtMs,
+                    updatedAtMs = now
+                )
+            }
+            dao.upsertSocialEvent(updatedEntity)
+            Result.success(updatedEntity.toModel())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    suspend fun upsertSocialEvent(event: SocialEvent) {
+        dao.upsertSocialEvent(
+            SocialEventEntity(
+                id = event.id,
+                fromUid = event.fromUid,
+                fromName = event.fromName,
+                toUid = event.toUid,
+                toName = event.toName,
+                eventType = event.eventType,
+                status = event.status,
+                ringName = event.ringName,
+                venueName = event.venueName,
+                note = event.note,
+                createdAtMs = event.createdAtMs,
+                updatedAtMs = event.updatedAtMs
+            )
+        )
     }
 
     // --- Showcase Books ---

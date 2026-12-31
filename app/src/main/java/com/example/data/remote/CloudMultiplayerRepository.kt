@@ -69,6 +69,8 @@ data class CloudPresenceDoc(
         glassesOn = glassesOn,
         spouseName = spouseName,
         platform = platform,
+        genderFrame = if (outfitStyle == "DRESS") "FEMININE" else if (outfitStyle == "VEST") "MASCULINE" else "FEMININE",
+        facialHair = "NONE",
         updatedAtMs = updatedAt?.toDate()?.time ?: System.currentTimeMillis()
     )
 }

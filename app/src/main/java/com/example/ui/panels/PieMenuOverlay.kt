@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Handshake
 import androidx.compose.material.icons.rounded.LocalTaxi
 import androidx.compose.material.icons.rounded.Pets
+import androidx.compose.material.icons.rounded.Pool
 import androidx.compose.material.icons.rounded.SentimentVerySatisfied
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.WavingHand
@@ -81,6 +82,7 @@ fun SimsPieActionCard(
     onVenueInteract: (DistrictVenue) -> Unit,
     onPetCat: (StreetCatState) -> Unit = {},
     onBoardVehicle: (VehicleState) -> Unit = {},
+    onSwimInPool: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler { onDismiss() }
@@ -392,6 +394,47 @@ fun SimsPieActionCard(
                             text = if (isFerry) "Vapura Bin (35 ₺)" else if (isTaxi) "Taksiye Bin & Sür" else "Arabayı Sür",
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                }
+
+                is WorldTapTarget.SwimmingPool -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(MarmaraTeal)
+                            ) {
+                                Icon(Icons.Rounded.Pool, contentDescription = null, tint = SurfaceWhite, modifier = Modifier.size(20.dp))
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text("Villa & Yalı Yüzme Havuzu", style = MaterialTheme.typography.titleMedium, color = ParchmentLight)
+                                Text("+35 Hijyen, +34 Eğlence, +12 Enerji", style = MaterialTheme.typography.labelSmall, color = BrassGold)
+                            }
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Kapat", tint = ParchmentLight)
+                        }
+                    }
+                    Button(
+                        onClick = onSwimInPool,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MarmaraTeal, contentColor = SurfaceWhite),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("pie_swim_pool_button")
+                    ) {
+                        Icon(Icons.Rounded.Pool, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Havuzda Yüz & Serinle", fontWeight = FontWeight.Bold)
                     }
                 }
 

@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +49,8 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,6 +63,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -99,6 +103,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.LocalInkDreamsRepository
+import com.example.data.model.GenderIdentity
 import com.example.data.model.LocalAccountSummary
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.EditorialSerif
@@ -236,6 +241,7 @@ fun AuthScreen(
     var registerDisplayName by remember { mutableStateOf("") }
     var registerPassword by remember { mutableStateOf("") }
     var registerPasswordVisible by remember { mutableStateOf(false) }
+    var registerGender by remember { mutableStateOf(GenderIdentity.WOMAN) }
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -282,7 +288,8 @@ fun AuthScreen(
             val res = repository.registerInGame(
                 username = registerUsername.trim(),
                 displayName = registerDisplayName.trim(),
-                password = registerPassword
+                password = registerPassword,
+                preferredGender = registerGender.name
             )
             isLoading = false
             res.onSuccess { uid ->
@@ -684,6 +691,37 @@ fun AuthScreen(
                                     .testTag("in_game_register_password_input")
                             )
 
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "Karakter Cinsiyeti (Giriş Tercihi)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = BrassGold,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                ) {
+                                    GenderIdentity.entries.forEach { g ->
+                                        val selected = registerGender == g
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { registerGender = g },
+                                            label = { Text("${g.icon} ${g.label}") },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = BrassGold,
+                                                selectedLabelColor = InkNavyDeep,
+                                                containerColor = InkNavyDeep.copy(alpha = 0.65f),
+                                                labelColor = ParchmentLight
+                                            ),
+                                            modifier = Modifier.testTag("register_gender_${g.name.lowercase()}")
+                                        )
+                                    }
+                                }
+                            }
+
                             Button(
                                 onClick = {
                                     focusManager.clearFocus()
@@ -762,7 +800,7 @@ fun AuthScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "Google hesabı zorunlu değildir. Karakterin cihazında ve çevrimiçi ortak İstanbul dünyasında anında yaşar.",
+                            text = "Oyun içi/misafir girişle aynı Wi-Fi veya Hotspot'taki arkadaşlarınla Google olmadan da oynayabilirsin. Farklı şehirlerden bağlanmak için alttan Google ile eşle.",
                             style = MaterialTheme.typography.labelSmall,
                             color = ParchmentLight.copy(alpha = 0.85f),
                             lineHeight = 14.sp
@@ -782,8 +820,16 @@ fun AuthScreen(
                         context = context,
                         credentialManager = credentialManager,
                         onAuthSuccess = { uid ->
-                            isLoading = false
-                            onAuthSuccess(uid)
+                            scope.launch {
+                                val displayName = Firebase.auth.currentUser?.displayName ?: "Bulut Yazarı"
+                                val res = repository.activateCloudAccount(uid, displayName)
+                                isLoading = false
+                                res.onSuccess { activatedUid ->
+                                    onAuthSuccess(activatedUid)
+                                }.onFailure { err ->
+                                    errorMessage = err.localizedMessage ?: "Bulut oturumu başlatılamadı."
+                                }
+                            }
                         },
                         onAuthError = { msg ->
                             isLoading = false
@@ -912,14 +958,16 @@ private fun OptionalGoogleBackupRow(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = "Google ile Eşle / Giriş",
+                text = "Google ile Eşle / Giriş (Çok Oyunculu)",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = BrassGold,
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(enabled = !isLoading) { onGoogleSignIn() }
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    .padding(horizontal = 10.dp, vertical = 14.dp)
+                    .testTag("optional_google_signin_button")
             )
         }
     }

@@ -13,6 +13,10 @@ import com.example.data.model.HOME_TILE_SIZE
 import com.example.data.model.HomeFloorStyle
 import com.example.data.model.HomeWallSegment
 import com.example.data.model.HomeWallStyle
+import com.example.data.model.POOL_CENTER_X
+import com.example.data.model.POOL_CENTER_Z
+import com.example.data.model.POOL_HALF_D
+import com.example.data.model.POOL_HALF_W
 import com.example.data.model.PlacedFurniture
 import com.example.data.model.StreetCatState
 import com.example.data.model.VehicleKind
@@ -396,8 +400,40 @@ class FurnitureAndCity3DRenderer(
                 goldMat, specular = 0.85f, emission = 0.28f
             )
         }
-        // Entrance door & awning canopy on front face (+Z)
+        // Specialized 3D architecture accents for Hospital, Pharmacy, Cinema, Courthouse, and Workplace
         val frontZ = venue.z + venue.depth * 0.5f + 0.05f
+        when (venue) {
+            DistrictVenue.HOSPITAL -> {
+                val redCross = floatArrayOf(0.86f, 0.16f, 0.18f, 1f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(venue.x, venue.height - 1.2f, frontZ + 0.06f, sx = 2.0f, sy = 0.52f, sz = 0.14f), redCross, specular = 0.3f, emission = 0.25f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(venue.x, venue.height - 1.2f, frontZ + 0.06f, sx = 0.52f, sy = 2.0f, sz = 0.14f), redCross, specular = 0.3f, emission = 0.25f)
+            }
+            DistrictVenue.PHARMACY -> {
+                val pharmGreen = floatArrayOf(0.14f, 0.68f, 0.34f, 1f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(venue.x + venue.width * 0.34f, 2.8f, frontZ + 0.32f, sx = 1.25f, sy = 0.36f, sz = 0.14f), pharmGreen, specular = 0.4f, emission = 0.42f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(venue.x + venue.width * 0.34f, 2.8f, frontZ + 0.32f, sx = 0.36f, sy = 1.25f, sz = 0.14f), pharmGreen, specular = 0.4f, emission = 0.42f)
+            }
+            DistrictVenue.COURTHOUSE -> {
+                // Classical stone columns & triangular pediment
+                for (cx in floatArrayOf(-2.8f, -1.3f, 1.3f, 2.8f)) {
+                    shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(venue.x + cx, venue.height * 0.46f, frontZ + 0.38f, sx = 0.46f, sy = venue.height * 0.92f, sz = 0.46f), whiteMat, specular = 0.25f)
+                }
+                shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(venue.x, venue.height + 1.15f, venue.z + venue.depth * 0.18f, sx = venue.width * 0.85f, sy = 1.8f, sz = 2.2f), goldMat, specular = 0.6f)
+            }
+            DistrictVenue.CINEMA -> {
+                // Glowing red/gold cinema marquee canopy + movie posters
+                val glow = 0.45f + abs(sin(timeSec * 3.0f)) * 0.35f
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(venue.x, 3.1f, frontZ + 0.72f, sx = 5.2f, sy = 0.68f, sz = 1.2f), goldMat, specular = 0.7f, emission = glow * 0.5f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(venue.x - 2.3f, 1.8f, frontZ + 0.05f, sx = 1.1f, sy = 1.55f, sz = 0.08f), floatArrayOf(0.86f, 0.24f, 0.34f, 1f), emission = 0.28f)
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(venue.x + 2.3f, 1.8f, frontZ + 0.05f, sx = 1.1f, sy = 1.55f, sz = 0.08f), floatArrayOf(0.24f, 0.56f, 0.84f, 1f), emission = 0.28f)
+            }
+            DistrictVenue.WORKPLACE -> {
+                // Corporate rooftop glass tower spire
+                shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(venue.x, venue.height + 1.1f, venue.z, sx = venue.width * 0.55f, sy = 1.4f, sz = venue.depth * 0.55f), floatArrayOf(0.24f, 0.48f, 0.72f, 1f), specular = 0.75f, emission = 0.16f)
+            }
+            else -> Unit
+        }
+        // Entrance door & awning canopy on front face (+Z)
         shader.drawMesh(
             meshes.cube, vpMatrix,
             shader.buildModelMatrix(venue.x, 1.15f, frontZ, sx = 1.6f, sy = 2.3f, sz = 0.12f),
@@ -650,7 +686,9 @@ class FurnitureAndCity3DRenderer(
         wallVisibility: WallVisibilityMode,
         isBuildMode: Boolean,
         camX: Float,
-        camZ: Float
+        camZ: Float,
+        homeTier: Int = 1,
+        timeSec: Float = 0f
     ) {
         // Raised foundation slab
         shader.drawMesh(
@@ -795,6 +833,76 @@ class FurnitureAndCity3DRenderer(
                     GLES20.glDisable(GLES20.GL_BLEND)
                 }
             }
+        }
+
+        // Villa (tier 4) & Havuzlu Yalı (tier 5): architectural upper cornice + terrace swimming pool
+        if (homeTier >= 4) {
+            val isYali = homeTier >= 5
+            val villaAccent = if (isYali) goldMat else whiteMat
+            // Upper terrace cornice & corner marble/stone columns on the outer house perimeter
+            val minHouseX = -HOME_TILE_SIZE * 4f
+            val maxHouseX = HOME_TILE_SIZE * 4f
+            val minHouseZ = -HOME_TILE_SIZE * 3f
+            val maxHouseZ = HOME_TILE_SIZE * 3f
+            for (cx in floatArrayOf(minHouseX, maxHouseX)) {
+                for (cz in floatArrayOf(minHouseZ, maxHouseZ)) {
+                    shader.drawMesh(
+                        meshes.cylinder, vpMatrix,
+                        shader.buildModelMatrix(cx, 1.48f, cz, sx = 0.28f, sy = 2.95f, sz = 0.28f),
+                        villaAccent, specular = 0.45f
+                    )
+                }
+            }
+            if (isYali) {
+                // Iconic Bosphorus Yalı upper penthouse roof overhang on north wing
+                shader.drawMesh(
+                    meshes.cube, vpMatrix,
+                    shader.buildModelMatrix(0f, 3.05f, minHouseZ - 0.1f, sx = HOME_TILE_SIZE * 8.2f, sy = 0.24f, sz = 0.65f),
+                    floatArrayOf(0.88f, 0.84f, 0.76f, 1f), specular = 0.35f
+                )
+            }
+
+            // East Yard Swimming Pool (clear of avenues, between house x=6.6 and avenue curb x=9.5)
+            val deckCol = if (isYali) floatArrayOf(0.92f, 0.89f, 0.84f, 1f) else sidewalkCol
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(POOL_CENTER_X, 0.02f, POOL_CENTER_Z, sx = POOL_HALF_W * 2f + 0.56f, sy = 0.12f, sz = POOL_HALF_D * 2f + 0.64f),
+                deckCol, specular = 0.18f
+            )
+            // Pool basin inner turquoise water with gentle wave shimmer
+            val wavePulse = 0.18f + sin(timeSec * 2.4f) * 0.07f
+            val waterCol = if (isYali) floatArrayOf(0.14f, 0.78f, 0.88f, 1f) else floatArrayOf(0.18f, 0.72f, 0.86f, 1f)
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(POOL_CENTER_X, 0.08f, POOL_CENTER_Z, sx = POOL_HALF_W * 2f, sy = 0.09f, sz = POOL_HALF_D * 2f),
+                waterCol, specular = 0.9f, emission = wavePulse
+            )
+            // Chrome poolside ladder + wooden sun lounger + parasol
+            shader.drawMesh(
+                meshes.cylinder, vpMatrix,
+                shader.buildModelMatrix(POOL_CENTER_X - POOL_HALF_W + 0.14f, 0.36f, POOL_CENTER_Z - 1.2f, sx = 0.06f, sy = 0.62f, sz = 0.06f),
+                metalCol, specular = 0.85f
+            )
+            shader.drawMesh(
+                meshes.cylinder, vpMatrix,
+                shader.buildModelMatrix(POOL_CENTER_X - POOL_HALF_W + 0.14f, 0.36f, POOL_CENTER_Z - 0.8f, sx = 0.06f, sy = 0.62f, sz = 0.06f),
+                metalCol, specular = 0.85f
+            )
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(POOL_CENTER_X, 0.20f, POOL_CENTER_Z + POOL_HALF_D + 0.75f, sx = 1.35f, sy = 0.22f, sz = 0.72f),
+                whiteMat, specular = 0.25f
+            )
+            shader.drawMesh(
+                meshes.cylinder, vpMatrix,
+                shader.buildModelMatrix(POOL_CENTER_X + 0.95f, 1.05f, POOL_CENTER_Z + POOL_HALF_D + 0.75f, sx = 0.07f, sy = 2.0f, sz = 0.07f),
+                woodDark
+            )
+            shader.drawMesh(
+                meshes.cone, vpMatrix,
+                shader.buildModelMatrix(POOL_CENTER_X + 0.95f, 2.08f, POOL_CENTER_Z + POOL_HALF_D + 0.75f, sx = 1.65f, sy = 0.55f, sz = 1.65f),
+                if (isYali) floatArrayOf(0.84f, 0.64f, 0.24f, 1f) else floatArrayOf(0.18f, 0.54f, 0.68f, 1f)
+            )
         }
     }
 

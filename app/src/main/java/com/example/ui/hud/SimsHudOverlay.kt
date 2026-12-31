@@ -26,12 +26,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Backpack
+import androidx.compose.material.icons.rounded.Balance
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ChildCare
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.HistoryEdu
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalPrintshop
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Villa
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -71,6 +74,7 @@ import com.example.data.model.SimMood
 import com.example.data.model.SimNpcState
 import com.example.data.model.SimRole
 import com.example.data.model.SimSpeed
+import com.example.data.model.homeTierSpecFor
 import com.example.ui.HudDrawerTab
 import com.example.ui.SimInteraction
 import com.example.ui.theme.BrassGold
@@ -315,6 +319,9 @@ fun SimsDrawerPanel(
     onUseInventoryItem: (InventoryItem) -> Unit,
     onOpenWritingDesk: () -> Unit = {},
     onOpenPublishing: () -> Unit = {},
+    onOpenCourthouse: () -> Unit = {},
+    onSignPrenup: () -> Unit = {},
+    onUpgradeHomeTier: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (tab == HudDrawerTab.NONE || tab == HudDrawerTab.BUILD) return
@@ -362,17 +369,46 @@ fun SimsDrawerPanel(
                             style = MaterialTheme.typography.labelSmall,
                             color = InkMuted
                         )
-                        Button(
-                            onClick = { onGoHome(); onClose() },
-                            colors = ButtonDefaults.buttonColors(containerColor = InkNavy),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                        ) {
-                            Icon(Icons.Rounded.Home, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Eve Dön")
+                        val tierSpec = homeTierSpecFor(profile.homeTier)
+                        val nextSpec = if (profile.homeTier < 5) homeTierSpecFor(profile.homeTier + 1) else null
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { onGoHome(); onClose() },
+                                colors = ButtonDefaults.buttonColors(containerColor = InkNavy),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                            ) {
+                                Icon(Icons.Rounded.Home, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Eve Dön")
+                            }
+                            if (nextSpec != null) {
+                                OutlinedButton(
+                                    onClick = onUpgradeHomeTier,
+                                    border = BorderStroke(1.dp, BrassGold),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("needs_upgrade_home_button")
+                                ) {
+                                    Icon(Icons.Rounded.Villa, contentDescription = null, tint = Terracotta, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("${nextSpec.title.split(" ").last()} (${nextSpec.upgradeCost}₺)", fontSize = 11.sp, maxLines = 1)
+                                }
+                            } else {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = BrassGold.copy(alpha = 0.25f),
+                                    modifier = Modifier.weight(1f).height(48.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text("${tierSpec.title} ★", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = InkNavy)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -414,6 +450,22 @@ fun SimsDrawerPanel(
                                             .testTag("go_to_work_button")
                                     ) {
                                         Text("İşe Git & Maaş Kazan (+$salary ₺)")
+                                    }
+                                }
+                                if (career == SimCareer.JUDGE) {
+                                    OutlinedButton(
+                                        onClick = { onClose(); onOpenCourthouse() },
+                                        border = BorderStroke(1.dp, Color(0xFF8C6B32)),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = InkNavy),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("career_open_courthouse_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Gavel, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("İstanbul Adliyesi · Dava Gör & Karar Ver", fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -507,6 +559,54 @@ fun SimsDrawerPanel(
 
                 HudDrawerTab.RELATIONS -> {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (profile.spouseName.isNotBlank()) {
+                            item(key = "marriage_prenup_card") {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = InkNavy,
+                                    border = BorderStroke(1.2.dp, BrassGold),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Icon(Icons.Rounded.Balance, contentDescription = null, tint = BrassGold, modifier = Modifier.size(18.dp))
+                                                Text("Evlilik & Mal Rejimi", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = ParchmentLight)
+                                            }
+                                            Text(
+                                                text = if (profile.prenupSigned) "Mal Ayrılığı ✓" else "Ortak Rejim",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (profile.prenupSigned) Color(0xFF9DE6B8) else BrassGold
+                                            )
+                                        }
+                                        Text(
+                                            text = "Sen: ${profile.money} ₺  •  Eşin (${profile.spouseName}): ${profile.spouseMoney} ₺",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = BrassGold
+                                        )
+                                        if (!profile.prenupSigned) {
+                                            val feeLabel = if (profile.careerEnum() == SimCareer.JUDGE) "Ücretsiz" else "650 ₺"
+                                            Button(
+                                                onClick = onSignPrenup,
+                                                colors = ButtonDefaults.buttonColors(containerColor = BrassGold, contentColor = InkNavyDeep),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(48.dp)
+                                                    .testTag("sign_prenup_button")
+                                            ) {
+                                                Text("Mal Ayrılığı Sözleşmesi İmzala ($feeLabel)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         items(simNpcs, key = { it.id }) { sim ->
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
