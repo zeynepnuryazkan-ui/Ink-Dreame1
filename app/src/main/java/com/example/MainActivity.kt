@@ -47,6 +47,7 @@ import com.example.ui.theme.InkNavy
 import com.example.ui.theme.ParchmentLight
 import com.example.ui.theme.Terracotta
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
@@ -79,6 +80,37 @@ private fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 private fun InkDreamsAppRoot() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val hasFirebase = remember(context) {
+        val appCtx = context.applicationContext
+        FirebaseApp.getApps(appCtx).isNotEmpty() || FirebaseApp.initializeApp(appCtx) != null
+    }
+    if (!hasFirebase) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ParchmentLight)
+                .padding(28.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Firebase Yapılandırması Eksik",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = InkNavy
+                )
+                Text(
+                    text = "Bu APK dosyası google-services.json olmadan derlenmiş. Tam bulut girişi ve ortak dünya için GitHub Secrets bölümüne GOOGLE_SERVICES_JSON ekleyip APK'yı yeniden derleyebilirsin.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkMuted,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+        return
+    }
     val auth = remember { Firebase.auth }
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
