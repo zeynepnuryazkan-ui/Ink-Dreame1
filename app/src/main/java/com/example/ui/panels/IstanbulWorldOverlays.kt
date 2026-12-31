@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Percent
+import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Button
@@ -482,15 +483,19 @@ fun PublisherMeetingSheet(
     manuscripts: List<Manuscript>,
     onClose: () -> Unit,
     onSelectManuscript: (Manuscript) -> Unit,
+    onSelectContractYears: (Int) -> Unit = {},
     onPitchVision: () -> Unit,
     onNegotiateRoyalty: () -> Unit,
     onNegotiateAdvance: () -> Unit,
+    onNegotiatePrintRun: () -> Unit = {},
+    onAcceptRevision: () -> Unit = {},
     onFinalizeDeal: () -> Unit,
     onOpenWritingDesk: () -> Unit
 ) {
     BackHandler { onClose() }
     val accentColor = remember(meeting.house.accentHex) { parseHexColor(meeting.house.accentHex, Terracotta) }
     val isNegotiating = meeting.decision == "NEGOTIATING"
+    val isRevisionOffer = meeting.decision == "REVISION"
     val canNegotiateRound = isNegotiating && meeting.roundsLeft > 0
     val selectedMs = manuscripts.firstOrNull { it.id == meeting.selectedManuscriptId }
 
@@ -571,17 +576,23 @@ fun PublisherMeetingSheet(
 
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = if (isNegotiating) accentColor else if (meeting.decision == "ACCEPTED") ModaSage else Terracotta
+                            color = when (meeting.decision) {
+                                "ACCEPTED" -> ModaSage
+                                "REVISION" -> BrassGold
+                                "REJECTED" -> Terracotta
+                                else -> accentColor
+                            }
                         ) {
                             Text(
                                 text = when (meeting.decision) {
                                     "ACCEPTED" -> "İmzalandı"
+                                    "REVISION" -> "Revizyon Şartlı"
                                     "REJECTED" -> "Reddedildi"
                                     else -> "Tur: ${meeting.roundsLeft}/3"
                                 },
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = SurfaceWhite,
+                                color = if (isRevisionOffer) InkNavyDeep else SurfaceWhite,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
@@ -743,6 +754,63 @@ fun PublisherMeetingSheet(
                                 )
                             }
 
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(ParchmentWarm)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "İlk Baskı: ${meeting.offeredPrintRun} adet",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = InkNavy,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Sözleşme: ${meeting.offeredContractYears} yıl",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = InkNavy,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Süre:",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = InkMuted,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                listOf(2, 3, 5).forEach { yrs ->
+                                    val selected = meeting.offeredContractYears == yrs
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { if (isNegotiating) onSelectContractYears(yrs) },
+                                        enabled = isNegotiating,
+                                        label = { Text("$yrs Yıl", fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = InkNavy,
+                                            selectedLabelColor = SurfaceWhite,
+                                            containerColor = SurfaceWhite,
+                                            labelColor = InkNavy
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = isNegotiating,
+                                            selected = selected,
+                                            borderColor = ParchmentBorder
+                                        ),
+                                        modifier = Modifier.height(48.dp)
+                                    )
+                                }
+                            }
+
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -822,7 +890,7 @@ fun PublisherMeetingSheet(
                         }
                     }
 
-                    // 3 Negotiation Action Buttons
+                    // 4 Negotiation Action Buttons
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         NegotiationActionButton(
                             icon = Icons.Rounded.AutoStories,
@@ -848,17 +916,33 @@ fun PublisherMeetingSheet(
                             testTag = "negotiate_advance_button",
                             onClick = onNegotiateAdvance
                         )
+                        NegotiationActionButton(
+                            icon = Icons.Rounded.Print,
+                            label = "İlk Baskı Adedi (+1000)",
+                            containerColor = ModaSage,
+                            enabled = canNegotiateRound,
+                            testTag = "negotiate_printrun_button",
+                            onClick = onNegotiatePrintRun
+                        )
                     }
 
-                    // Primary Finalize / Complete Button
+                    // Primary Finalize / Accept Revision / Complete Button
                     Button(
                         onClick = {
-                            if (isNegotiating) onFinalizeDeal() else onClose()
+                            when {
+                                isNegotiating -> onFinalizeDeal()
+                                isRevisionOffer -> onAcceptRevision()
+                                else -> onClose()
+                            }
                         },
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (meeting.decision == "ACCEPTED") ModaSage else BrassGold,
-                            contentColor = if (meeting.decision == "ACCEPTED") SurfaceWhite else InkNavyDeep
+                            containerColor = when (meeting.decision) {
+                                "ACCEPTED" -> ModaSage
+                                "REVISION" -> Terracotta
+                                else -> BrassGold
+                            },
+                            contentColor = if (meeting.decision == "ACCEPTED" || isRevisionOffer) SurfaceWhite else InkNavyDeep
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -866,7 +950,11 @@ fun PublisherMeetingSheet(
                             .testTag("finalize_publisher_deal_button")
                     ) {
                         Icon(
-                            if (isNegotiating) Icons.Rounded.Handshake else Icons.Rounded.CheckCircle,
+                            when {
+                                isNegotiating -> Icons.Rounded.Handshake
+                                isRevisionOffer -> Icons.Rounded.Edit
+                                else -> Icons.Rounded.CheckCircle
+                            },
                             contentDescription = null,
                             modifier = Modifier.size(20.dp)
                         )
@@ -874,6 +962,7 @@ fun PublisherMeetingSheet(
                         Text(
                             text = when (meeting.decision) {
                                 "ACCEPTED" -> "Görüşmeyi Tamamla"
+                                "REVISION" -> "Revizyon Şartını Kabul Et"
                                 "REJECTED" -> "Görüşmeyi Tamamla"
                                 else -> if (selectedMs != null) "Sözleşmeyi İmzala" else "Sözleşmeyi İmzala (Dosya Seç)"
                             },

@@ -483,6 +483,11 @@ fun GameWorldScreen(
                     onSubmitToPublisher = viewModel::submitToPublisher,
                     onStartSelfPublish = viewModel::startSelfPublish,
                     onAdvanceStage = viewModel::advanceManuscriptStage,
+                    onFastForwardStage = viewModel::fastForwardManuscriptStage,
+                    onCompleteRevision = viewModel::completeManuscriptRevision,
+                    onHostSigning = viewModel::hostBookSigningEvent,
+                    onCollectRoyalty = viewModel::collectRoyaltyPayout,
+                    onOrderReprint = viewModel::orderReprint,
                     onSignAuthor = viewModel::signAuthor
                 )
             }
@@ -525,9 +530,12 @@ fun GameWorldScreen(
                         manuscripts = manuscripts,
                         onClose = viewModel::closePanel,
                         onSelectManuscript = viewModel::selectMeetingManuscript,
+                        onSelectContractYears = viewModel::selectMeetingContractYears,
                         onPitchVision = viewModel::negotiatePitchVision,
                         onNegotiateRoyalty = viewModel::negotiateRoyalty,
                         onNegotiateAdvance = viewModel::negotiateAdvance,
+                        onNegotiatePrintRun = viewModel::negotiatePrintRun,
+                        onAcceptRevision = viewModel::acceptRevisionOffer,
                         onFinalizeDeal = viewModel::finalizePublisherDeal,
                         onOpenWritingDesk = { viewModel.openWritingDesk(activeDeskVenue, null) }
                     )

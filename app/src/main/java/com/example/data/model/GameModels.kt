@@ -611,15 +611,16 @@ enum class PublishingStage(
     val description: String
 ) {
     DRAFT("Taslak Yazımı", "Taslak", 0, "Masana oturup bölümleri kaleme al."),
-    BETA_READER("Beta Okur Turu", "Beta", 22, "İlk okurlar tempo ve karakter derinliğini inceliyor."),
-    BOARD_REVIEW("Yayın Kurulu", "Kurul", 26, "Yayın kurulu edebi potansiyeli değerlendiriyor."),
-    CONTRACT("Sözleşme", "Sözleşme", 16, "Telif oranı ve avans belirleniyor."),
-    EDITING("Redaksiyon", "Redaksiyon", 24, "Editör dil ve ritim düzeltmelerini yapıyor."),
-    COVER_LAYOUT("Kapak & Mizanpaj", "Kapak", 22, "Kapak tasarımı hazırlanıyor."),
-    PRINT_SPEC("Baskı Ayarı", "Baskı", 14, "Kâğıt ve cilt seçiliyor."),
-    ISBN_BANDROL("ISBN & Bandrol", "Bandrol", 18, "Resmî kayıt tamamlanıyor."),
-    PRINTING("Matbaa", "Matbaa", 30, "Ofset baskı sürüyor."),
-    PUBLISHED("Yayımlandı", "Yayında", 0, "Vitrinde satışta.");
+    BETA_READER("Ön Okuma & Beta", "Ön Okuma", 22, "Ön okurlar tempo ve karakter derinliğini inceliyor."),
+    BOARD_REVIEW("Yayın Kurulu", "Kurul", 26, "Yayın kurulu edebi değer ve satış potansiyelini oyluyor."),
+    CONTRACT("Sözleşme", "Sözleşme", 16, "Telif oranı, avans, süre ve baskı adedi kesinleşiyor."),
+    EDITING("Editörlük & Redaksiyon", "Redaksiyon", 24, "Gelişim editörlüğü, dil ve üslup düzeltmeleri yapılıyor."),
+    COVER_LAYOUT("Kapak & Mizanpaj", "Kapak", 22, "İç tasarım, kapak ve son prova okuma hazırlanıyor."),
+    PRINT_SPEC("Baskı & Cilt Ayarı", "Baskı", 14, "Kâğıt gramajı ve cilt türü onaylanıyor."),
+    ISBN_BANDROL("ISBN & Bandrol", "Bandrol", 18, "ISBN kaydı ve Kültür Bakanlığı bandrolü alınıyor."),
+    PRINTING("Matbaa", "Matbaa", 30, "Ofset baskı ve ciltleme sürüyor."),
+    DISTRIBUTION("Dağıtım & Kitapçılar", "Dağıtım", 20, "Kitaplar dağıtımcılara ve vitrinlere ulaştırılıyor."),
+    PUBLISHED("Yayımlandı", "Yayında", 0, "Kitapçılarda ve vitrinde satışta.");
 
     fun nextStage(): PublishingStage? {
         val all = entries
@@ -723,6 +724,12 @@ data class Manuscript(
     val totalRevenue: Int = 0,
     val venueBonus: Int = 8,
     val coverHex: String = "#A84A35",
+    val contractYears: Int = 3,
+    val edition: Int = 1,
+    val revisionRequired: Boolean = false,
+    val revisionNote: String = "",
+    val signingEventDone: Boolean = false,
+    val pendingRoyalty: Int = 0,
     val createdAtMs: Long = System.currentTimeMillis(),
     val updatedAtMs: Long = System.currentTimeMillis()
 ) {
@@ -901,11 +908,13 @@ data class PublisherMeetingState(
     val selectedManuscriptId: String = "",
     val offeredRoyalty: Int = house.royaltyRate,
     val offeredAdvance: Int = house.advanceBase,
+    val offeredContractYears: Int = 3,
+    val offeredPrintRun: Int = 1000,
     val persuasionScore: Int = 50,
     val roundsLeft: Int = 3,
     val moodBonusPct: Int = 0,
     val moodBonusLabel: String = "",
-    val decision: String = "NEGOTIATING", // NEGOTIATING, ACCEPTED, REJECTED
+    val decision: String = "NEGOTIATING", // NEGOTIATING, REVISION, ACCEPTED, REJECTED
     val lastEditorReply: String = "Hoş geldiniz! Çayınız hazır. Yayın kurulumuz dosyanızı dinlemeye hazır."
 )
 

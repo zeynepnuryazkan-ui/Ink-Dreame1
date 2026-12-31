@@ -27,9 +27,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material3.Button
@@ -97,6 +101,11 @@ fun PublishingSheet(
     onSubmitToPublisher: (Manuscript, PublisherHouse) -> Unit,
     onStartSelfPublish: (Manuscript, String, String, Int, Int) -> Unit,
     onAdvanceStage: (Manuscript) -> Unit,
+    onFastForwardStage: (Manuscript) -> Unit = {},
+    onCompleteRevision: (Manuscript) -> Unit = {},
+    onHostSigning: (Manuscript) -> Unit = {},
+    onCollectRoyalty: (Manuscript) -> Unit = {},
+    onOrderReprint: (Manuscript) -> Unit = {},
     onSignAuthor: (SignableAuthor) -> Unit
 ) {
     BackHandler { onClose() }
@@ -205,6 +214,11 @@ fun PublishingSheet(
                                     onWrite = { onOpenWritingDesk(ms) },
                                     onSubmit = { house -> onSubmitToPublisher(ms, house) },
                                     onAdvance = { onAdvanceStage(ms) },
+                                    onFastForward = { onFastForwardStage(ms) },
+                                    onCompleteRevision = { onCompleteRevision(ms) },
+                                    onHostSigning = { onHostSigning(ms) },
+                                    onCollectRoyalty = { onCollectRoyalty(ms) },
+                                    onOrderReprint = { onOrderReprint(ms) },
                                     onGoToPress = { tabIndex = 1 }
                                 )
                             }
@@ -404,15 +418,26 @@ private fun ManuscriptPipelineCard(
     onWrite: () -> Unit,
     onSubmit: (PublisherHouse) -> Unit,
     onAdvance: () -> Unit,
+    onFastForward: () -> Unit,
+    onCompleteRevision: () -> Unit,
+    onHostSigning: () -> Unit,
+    onCollectRoyalty: () -> Unit,
+    onOrderReprint: () -> Unit,
     onGoToPress: () -> Unit
 ) {
     val stage = ms.stageEnum()
+    val totalSteps = PublishingStage.entries.size
+    val stockCapacity = (ms.printRun.coerceAtLeast(250)) * ms.edition.coerceAtLeast(1)
+    val canReprint = ms.copiesSold >= (stockCapacity * 0.75f).toInt()
     var showPublishers by remember { mutableStateOf(false) }
 
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = SurfaceWhite,
-        border = BorderStroke(1.dp, ParchmentBorder),
+        border = BorderStroke(
+            width = if (ms.revisionRequired) 1.5.dp else 1.dp,
+            color = if (ms.revisionRequired) BrassGold else ParchmentBorder
+        ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -426,21 +451,99 @@ private fun ManuscriptPipelineCard(
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(ms.title, style = MaterialTheme.typography.titleLarge, color = InkNavy)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            ms.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = InkNavy,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (stage == PublishingStage.PUBLISHED || ms.edition > 1) {
+                            Surface(shape = RoundedCornerShape(50), color = BrassGold.copy(alpha = 0.25f)) {
+                                Text(
+                                    "${ms.edition}. Baskı",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = InkNavy,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
                     Text(
                         "${ms.genre} · ${ms.authorName} · ${ms.wordCount} kelime · Kalite ${ms.quality}",
                         style = MaterialTheme.typography.labelMedium,
                         color = InkMuted
                     )
+                    val meta = buildString {
+                        append(stage.label)
+                        if (ms.publisherName.isNotBlank()) append(" · ${ms.publisherName}")
+                        if (stage != PublishingStage.DRAFT) append(" · %${ms.royaltyRate} telif · ${ms.contractYears} yıl")
+                    }
                     Text(
-                        stage.label,
+                        meta,
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (stage == PublishingStage.PUBLISHED) ModaSage else Terracotta
+                        color = when {
+                            ms.revisionRequired -> BrassGold
+                            stage == PublishingStage.PUBLISHED -> ModaSage
+                            else -> Terracotta
+                        }
                     )
                 }
             }
 
-            if (stage != PublishingStage.DRAFT && stage != PublishingStage.PUBLISHED) {
+            if (ms.revisionRequired) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = BrassGold.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            "Editör Revizyon Talebi",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = InkNavy,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            ms.revisionNote.ifBlank { "1. ve 3. bölümlerde tempo ve karakter derinliğini güçlendir." },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkNavy
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = onWrite,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                            ) {
+                                Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Masada Düzenle")
+                            }
+                            Button(
+                                onClick = onCompleteRevision,
+                                colors = ButtonDefaults.buttonColors(containerColor = ModaSage),
+                                modifier = Modifier
+                                    .weight(1.2f)
+                                    .height(48.dp)
+                                    .testTag("complete_revision_button")
+                            ) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Revizyonu Tamamla")
+                            }
+                        }
+                    }
+                }
+            } else if (stage != PublishingStage.DRAFT && stage != PublishingStage.PUBLISHED) {
                 LinearProgressIndicator(
                     progress = { (ms.stageProgress / 100f).coerceIn(0f, 1f) },
                     color = Terracotta,
@@ -451,7 +554,7 @@ private fun ManuscriptPipelineCard(
                         .clip(RoundedCornerShape(4.dp))
                 )
                 Text(
-                    "${stage.description} (%${ms.stageProgress})",
+                    "Adım ${stage.ordinal + 1}/$totalSteps · ${stage.description} (%${ms.stageProgress})",
                     style = MaterialTheme.typography.labelSmall,
                     color = InkMuted
                 )
@@ -460,9 +563,26 @@ private fun ManuscriptPipelineCard(
                         onClick = onAdvance,
                         colors = ButtonDefaults.buttonColors(containerColor = ModaSage),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("advance_stage_button")
                     ) {
-                        Text("Sonraki Aşamaya Geç: ${stage.nextStage()?.label ?: "Yayımla"}")
+                        Text("Sonraki Aşama: ${stage.nextStage()?.label ?: "Yayımla"}")
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onFastForward,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Terracotta.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("fast_forward_stage_button")
+                    ) {
+                        Icon(Icons.Rounded.FastForward, contentDescription = null, tint = Terracotta, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("İncelemeyi Hızlandır (%100)", color = InkNavy)
                     }
                 }
             }
@@ -477,16 +597,86 @@ private fun ManuscriptPipelineCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column {
-                        Text("Satış", style = MaterialTheme.typography.labelSmall, color = InkMuted)
-                        Text("${ms.copiesSold} adet", style = MaterialTheme.typography.titleSmall, color = InkNavy)
+                        Text("Satış / Tiraj", style = MaterialTheme.typography.labelSmall, color = InkMuted)
+                        Text("${ms.copiesSold} / $stockCapacity", style = MaterialTheme.typography.titleSmall, color = InkNavy)
                     }
                     Column {
-                        Text("Gelir", style = MaterialTheme.typography.labelSmall, color = InkMuted)
+                        Text("Toplam Gelir", style = MaterialTheme.typography.labelSmall, color = InkMuted)
                         Text("${ms.totalRevenue} ₺", style = MaterialTheme.typography.titleSmall, color = ModaSage)
                     }
                     Column {
                         Text("ISBN", style = MaterialTheme.typography.labelSmall, color = InkMuted)
                         Text(ms.isbn.ifBlank { "978-625-..." }, style = MaterialTheme.typography.labelSmall, color = InkNavy)
+                    }
+                }
+
+                if (ms.pendingRoyalty > 0) {
+                    Button(
+                        onClick = onCollectRoyalty,
+                        colors = ButtonDefaults.buttonColors(containerColor = ModaSage),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("collect_royalty_button")
+                    ) {
+                        Icon(Icons.Rounded.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Telif Hakedişi Al (+${ms.pendingRoyalty} ₺)", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (!ms.signingEventDone) {
+                        OutlinedButton(
+                            onClick = onHostSigning,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, BrassGold),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("host_signing_button")
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = BrassGold, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("İmza Günü")
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = ParchmentWarm,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = ModaSage, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("İmza Yapıldı", style = MaterialTheme.typography.labelMedium, color = InkNavy)
+                            }
+                        }
+                    }
+
+                    if (canReprint) {
+                        Button(
+                            onClick = onOrderReprint,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = InkNavy),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("order_reprint_button")
+                        ) {
+                            Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("${ms.edition + 1}. Baskı")
+                        }
                     }
                 }
             }

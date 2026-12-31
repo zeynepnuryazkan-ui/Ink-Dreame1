@@ -742,6 +742,12 @@ class LocalInkDreamsRepository(
                 stageProgress = (fields["stageProgress"] as? Number)?.toInt()?.coerceIn(0, 100) ?: current.stageProgress,
                 copiesSold = (fields["copiesSold"] as? Number)?.toInt()?.coerceAtLeast(0) ?: current.copiesSold,
                 totalRevenue = (fields["totalRevenue"] as? Number)?.toInt()?.coerceAtLeast(0) ?: current.totalRevenue,
+                contractYears = (fields["contractYears"] as? Number)?.toInt()?.coerceIn(1, 10) ?: current.contractYears,
+                edition = (fields["edition"] as? Number)?.toInt()?.coerceAtLeast(1) ?: current.edition,
+                revisionRequired = (fields["revisionRequired"] as? Boolean) ?: current.revisionRequired,
+                revisionNote = (fields["revisionNote"] as? String)?.take(400) ?: current.revisionNote,
+                signingEventDone = (fields["signingEventDone"] as? Boolean) ?: current.signingEventDone,
+                pendingRoyalty = (fields["pendingRoyalty"] as? Number)?.toInt()?.coerceAtLeast(0) ?: current.pendingRoyalty,
                 updatedAtMs = now
             )
             dao.upsertManuscript(updated)

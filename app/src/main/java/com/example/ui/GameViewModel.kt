@@ -324,6 +324,7 @@ class GameViewModel(
     private var pendingSimInteract: Pair<SimNpcState, SimInteraction>? = null
     private var pendingVenueInteract: DistrictVenue? = null
     private var playerStuckTimer = 0f
+    private var publishingTickAccum = 0f
     private var lastPositionSynced = false
     private var lastNeedsDecayMs = System.currentTimeMillis()
     private var lastWorkTickMs = System.currentTimeMillis()
@@ -418,6 +419,11 @@ class GameViewModel(
                     }
                     stepAutonomousNpcs(simDt)
                     stepStreetCats(simDt)
+                    publishingTickAccum += simDt
+                    if (publishingTickAccum >= 2.5f) {
+                        publishingTickAccum = 0f
+                        stepPublishingPipeline()
+                    }
                 }
 
                 // Player Locomotion (Joystick is camera-relative; Auto-Walk target is WORLD-SPACE!)
@@ -1469,12 +1475,14 @@ class GameViewModel(
             selectedManuscriptId = firstDraft?.id ?: "",
             offeredRoyalty = house.royaltyRate,
             offeredAdvance = house.advanceBase,
+            offeredContractYears = 3,
+            offeredPrintRun = 1000,
             persuasionScore = basePersuasion,
             roundsLeft = 3,
             moodBonusPct = bonusPct,
             moodBonusLabel = bonusLabel,
             decision = "NEGOTIATING",
-            lastEditorReply = "Hoş geldiniz ${profile.penName}! Ben ${house.editorName}. Çaylarımızı söylerken dosyanızı ve koşullarımızı konuşalım."
+            lastEditorReply = "Hoş geldiniz ${profile.penName}! Ben ${house.editorName}. Çaylarımızı söylerken dosyanızı ve sözleşme koşullarımızı konuşalım."
         )
         _activePanel.value = ActivePanel.PUBLISHER_MEETING
     }
@@ -1482,11 +1490,42 @@ class GameViewModel(
     fun selectMeetingManuscript(ms: Manuscript) {
         val cur = _publisherMeeting.value ?: return
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
-        val basePersuasion = (ms.quality + (profile.reputation / 3) + cur.moodBonusPct).coerceIn(20, 95)
+        val contractDelta = when (cur.offeredContractYears) {
+            2 -> -6
+            5 -> 6
+            else -> 0
+        }
+        val basePersuasion = (ms.quality + (profile.reputation / 3) + cur.moodBonusPct + contractDelta).coerceIn(20, 95)
         _publisherMeeting.value = cur.copy(
             selectedManuscriptId = ms.id,
             persuasionScore = basePersuasion,
             lastEditorReply = "“${ms.title}” (${ms.wordCount} kelime · Kalite ${ms.quality}) dosyasını incelemeye aldık."
+        )
+    }
+
+    fun selectMeetingContractYears(years: Int) {
+        val cur = _publisherMeeting.value ?: return
+        if (cur.decision != "NEGOTIATING") return
+        val oldDelta = when (cur.offeredContractYears) {
+            2 -> -6
+            5 -> 6
+            else -> 0
+        }
+        val newDelta = when (years) {
+            2 -> -6
+            5 -> 6
+            else -> 0
+        }
+        val adjusted = (cur.persuasionScore - oldDelta + newDelta).coerceIn(15, 100)
+        val note = when (years) {
+            2 -> "2 yıllık kısa sözleşme istediniz; yayınevi yatırım riski nedeniyle biraz daha ikna bekliyor."
+            5 -> "5 yıllık uzun vadeli anlaşma yayın kurulumuzu memnun etti (+İkna)."
+            else -> "Standart 3 yıllık yayın hakkı sözleşmesi seçildi."
+        }
+        _publisherMeeting.value = cur.copy(
+            offeredContractYears = years,
+            persuasionScore = adjusted,
+            lastEditorReply = note
         )
     }
 
@@ -1508,11 +1547,12 @@ class GameViewModel(
         val success = cur.persuasionScore >= 52
         if (success) {
             val bump = if (cur.persuasionScore >= 75) 3 else 2
+            val nextRate = (cur.offeredRoyalty + bump).coerceAtMost(28)
             _publisherMeeting.value = cur.copy(
-                offeredRoyalty = (cur.offeredRoyalty + bump).coerceAtMost(28),
+                offeredRoyalty = nextRate,
                 persuasionScore = (cur.persuasionScore - 6).coerceAtLeast(15),
                 roundsLeft = cur.roundsLeft - 1,
-                lastEditorReply = "Peki, kaleminize güveniyoruz. Telif oranınızı +%$bump artırıp %${(cur.offeredRoyalty + bump).coerceAtMost(28)} yapalım!"
+                lastEditorReply = "Peki, kaleminize güveniyoruz. Telif oranınızı +%$bump artırıp %$nextRate yapalım!"
             )
         } else {
             _publisherMeeting.value = cur.copy(
@@ -1544,6 +1584,27 @@ class GameViewModel(
         }
     }
 
+    fun negotiatePrintRun() {
+        val cur = _publisherMeeting.value ?: return
+        if (cur.roundsLeft <= 0 || cur.decision != "NEGOTIATING") return
+        val success = cur.persuasionScore >= 54
+        if (success) {
+            val nextRun = (cur.offeredPrintRun + 1000).coerceAtMost(5000)
+            _publisherMeeting.value = cur.copy(
+                offeredPrintRun = nextRun,
+                persuasionScore = (cur.persuasionScore - 5).coerceAtLeast(15),
+                roundsLeft = cur.roundsLeft - 1,
+                lastEditorReply = "Dağıtım ekibimizle görüştük: ilk baskıyı $nextRun adede çıkarabiliriz!"
+            )
+        } else {
+            _publisherMeeting.value = cur.copy(
+                persuasionScore = (cur.persuasionScore - 5).coerceAtLeast(10),
+                roundsLeft = cur.roundsLeft - 1,
+                lastEditorReply = "Yüksek tiraj için biraz daha güçlü bir kurul iknası gerekiyor."
+            )
+        }
+    }
+
     fun finalizePublisherDeal() {
         val cur = _publisherMeeting.value ?: return
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
@@ -1552,14 +1613,26 @@ class GameViewModel(
             _publisherMeeting.value = cur.copy(lastEditorReply = "Önce görüşmek istediğiniz bir taslak dosya seçmelisiniz (veya Yazı Masası'nda yeni bir dosya oluşturun).")
             return
         }
-        val accepted = cur.persuasionScore >= 46 || (ms.quality + cur.moodBonusPct) >= cur.house.minQuality
-        if (!accepted) {
+        val effectiveQuality = ms.quality + cur.moodBonusPct
+        val directAccept = cur.persuasionScore >= 56 || effectiveQuality >= cur.house.minQuality
+        val conditionalRevision = !directAccept && (cur.persuasionScore >= 40 || effectiveQuality >= cur.house.minQuality - 14)
+
+        if (conditionalRevision) {
             _publisherMeeting.value = cur.copy(
-                decision = "REJECTED",
-                lastEditorReply = "Şimdilik dosya olgunlaşmamış görünüyor. Moda'da biraz daha yazıp gece ilhamıyla dönmenizi bekliyoruz."
+                decision = "REVISION",
+                lastEditorReply = "Kurulumuz dosyanızın sesini beğendi; ancak 1. ve 3. bölümlerde tempo ile karakter derinliği revizyonu istiyoruz. Revizyon şartını kabul ederseniz sözleşmeniz hazır!"
             )
             return
         }
+
+        if (!directAccept) {
+            _publisherMeeting.value = cur.copy(
+                decision = "REJECTED",
+                lastEditorReply = "Şimdilik dosya olgunlaşmamış görünüyor. Moda'da biraz daha yazıp gece ilhamıyla tekrar dönmenizi bekliyoruz."
+            )
+            return
+        }
+
         viewModelScope.launch {
             val advancePaid = cur.offeredAdvance / 2L
             repository.updateManuscript(
@@ -1569,8 +1642,12 @@ class GameViewModel(
                     "publisherName" to cur.house.name,
                     "royaltyRate" to cur.offeredRoyalty,
                     "advanceAmount" to cur.offeredAdvance,
+                    "contractYears" to cur.offeredContractYears,
+                    "printRun" to cur.offeredPrintRun,
+                    "revisionRequired" to false,
+                    "revisionNote" to "",
                     "stage" to PublishingStage.CONTRACT.name,
-                    "stageProgress" to 65
+                    "stageProgress" to 60
                 )
             )
             repository.updateProfileFields(
@@ -1584,9 +1661,37 @@ class GameViewModel(
             )
             _publisherMeeting.value = cur.copy(
                 decision = "ACCEPTED",
-                lastEditorReply = "Tebrikler! “${ms.title}” için sözleşmemizi imzaladık. %${cur.offeredRoyalty} telif ve +$advancePaid ₺ ilk avans hesabınızda!"
+                lastEditorReply = "Tebrikler! “${ms.title}” için ${cur.offeredContractYears} yıllık sözleşmeyi imzaladık. %${cur.offeredRoyalty} telif, ${cur.offeredPrintRun} adet ilk baskı ve +$advancePaid ₺ avans hesabınızda!"
             )
             showToast("${cur.house.name} ile sözleşme imzalandı! (+$advancePaid ₺ avans)", "#C99A4E")
+        }
+    }
+
+    fun acceptRevisionOffer() {
+        val cur = _publisherMeeting.value ?: return
+        val ms = manuscripts.value.firstOrNull { it.id == cur.selectedManuscriptId } ?: return
+        viewModelScope.launch {
+            val note = "${cur.house.editorName}: 1. ve 3. bölümlerde tempo, diyalog ritmi ve karakter motivasyonunu güçlendir."
+            repository.updateManuscript(
+                ms.id,
+                mapOf(
+                    "publisherMode" to PublisherMode.TRADITIONAL.name,
+                    "publisherName" to cur.house.name,
+                    "royaltyRate" to cur.offeredRoyalty,
+                    "advanceAmount" to cur.offeredAdvance,
+                    "contractYears" to cur.offeredContractYears,
+                    "printRun" to cur.offeredPrintRun,
+                    "revisionRequired" to true,
+                    "revisionNote" to note,
+                    "stage" to PublishingStage.BOARD_REVIEW.name,
+                    "stageProgress" to 70
+                )
+            )
+            _publisherMeeting.value = cur.copy(
+                decision = "ACCEPTED",
+                lastEditorReply = "Harika bir profesyonel yaklaşım! Dosyalarım panelinden revizyonu tamamladığınızda doğrudan sözleşmeye geçeceğiz."
+            )
+            showToast("Revizyon şartlı kabul alındı! Dosyalarım'dan tamamla.", "#E59535")
         }
     }
 
@@ -1965,9 +2070,56 @@ class GameViewModel(
         }
     }
 
-    fun submitToPublisher(ms: Manuscript, house: PublisherHouse) {
-        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+    private fun stepPublishingPipeline() {
+        val currentList = manuscripts.value
+        if (currentList.isEmpty()) return
         viewModelScope.launch {
+            for (ms in currentList) {
+                val stage = ms.stageEnum()
+                if (stage != PublishingStage.DRAFT && stage != PublishingStage.PUBLISHED) {
+                    if (!ms.revisionRequired && ms.stageProgress < 100) {
+                        val step = when (stage) {
+                            PublishingStage.PRINTING, PublishingStage.BOARD_REVIEW -> 14
+                            PublishingStage.CONTRACT, PublishingStage.PRINT_SPEC -> 22
+                            else -> 18
+                        }
+                        val nextProgress = (ms.stageProgress + step).coerceAtMost(100)
+                        repository.updateManuscript(ms.id, mapOf("stageProgress" to nextProgress))
+                    }
+                } else if (stage == PublishingStage.PUBLISHED) {
+                    val capacity = (ms.printRun.coerceAtLeast(250)) * ms.edition.coerceAtLeast(1)
+                    if (ms.copiesSold < capacity) {
+                        val batch = ((ms.quality / 14) + if (ms.signingEventDone) 9 else 4).coerceIn(2, 22)
+                        val newSold = (ms.copiesSold + batch).coerceAtMost(capacity)
+                        val actualDelta = newSold - ms.copiesSold
+                        if (actualDelta > 0) {
+                            val rate = if (ms.modeEnum() == PublisherMode.SELF) 0.70f else (ms.royaltyRate / 100f)
+                            val earned = (actualDelta * ms.unitPrice * rate).toInt().coerceAtLeast(15)
+                            repository.updateManuscript(
+                                ms.id,
+                                mapOf(
+                                    "copiesSold" to newSold,
+                                    "pendingRoyalty" to (ms.pendingRoyalty + earned)
+                                )
+                            )
+                            if (newSold >= capacity) {
+                                showToast("“${ms.title}” ${ms.edition}. baskıyı tüketti! Yeni baskı alabilirsin.", "#C99A4E")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun submitToPublisher(ms: Manuscript, house: PublisherHouse) {
+        viewModelScope.launch {
+            val needsRevision = ms.quality in (house.minQuality - 14) until house.minQuality
+            val note = if (needsRevision) {
+                "${house.editorName}: Ön okuma sonrası tempo ve diyaloglarda revizyon gerekebilir."
+            } else {
+                ""
+            }
             repository.updateManuscript(
                 ms.id,
                 mapOf(
@@ -1975,13 +2127,15 @@ class GameViewModel(
                     "publisherName" to house.name,
                     "royaltyRate" to house.royaltyRate,
                     "advanceAmount" to house.advanceBase,
-                    "stage" to PublishingStage.PUBLISHED.name,
-                    "stageProgress" to 100
+                    "contractYears" to 3,
+                    "printRun" to 1000,
+                    "revisionRequired" to false,
+                    "revisionNote" to note,
+                    "stage" to PublishingStage.BETA_READER.name,
+                    "stageProgress" to 20
                 )
             ).onSuccess {
-                repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money + house.advanceBase / 2), "reputation" to (profile.reputation + 20)))
-                repository.publishToShowcase(ms.copy(publisherName = house.name, stage = PublishingStage.PUBLISHED.name, copiesSold = 120))
-                showToast("“${ms.title}” yayımlandı! +${house.advanceBase / 2} ₺ avans", "#4F6F61")
+                showToast("“${ms.title}” ${house.name} ön okuma sırasına alındı!", "#2F6E7E")
             }
         }
     }
@@ -2024,23 +2178,179 @@ class GameViewModel(
         }
     }
 
+    fun fastForwardManuscriptStage(ms: Manuscript) {
+        if (ms.revisionRequired) {
+            showToast("Önce editörün istediği revizyonu tamamlamalısın.", "#E59535")
+            return
+        }
+        viewModelScope.launch {
+            repository.updateManuscript(ms.id, mapOf("stageProgress" to 100))
+            showToast("“${ms.title}” bu aşamayı tamamladı! Sonraki adıma geçebilirsin.", "#4F6F61")
+        }
+    }
+
+    fun completeManuscriptRevision(ms: Manuscript) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        viewModelScope.launch {
+            val nextStage = if (ms.stageEnum() == PublishingStage.BOARD_REVIEW) {
+                PublishingStage.CONTRACT.name
+            } else {
+                ms.stage
+            }
+            val nextQuality = (ms.quality + 10).coerceAtMost(100)
+            repository.updateManuscript(
+                ms.id,
+                mapOf(
+                    "revisionRequired" to false,
+                    "revisionNote" to "",
+                    "quality" to nextQuality,
+                    "stage" to nextStage,
+                    "stageProgress" to 100
+                )
+            )
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "energy" to (profile.energy - 8).coerceAtLeast(10),
+                    "inspiration" to (profile.inspiration + 10).coerceAtMost(100),
+                    "reputation" to (profile.reputation + 8)
+                )
+            )
+            showToast("Revizyon tamamlandı! Kalite +10 ($nextQuality) · Sözleşme hazır.", "#4F6F61")
+        }
+    }
+
+    fun hostBookSigningEvent(ms: Manuscript) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (ms.signingEventDone) return
+        viewModelScope.launch {
+            val capacity = (ms.printRun.coerceAtLeast(250)) * ms.edition.coerceAtLeast(1)
+            val bonusSales = (75 + ms.quality * 2).coerceAtLeast(60)
+            val newSold = (ms.copiesSold + bonusSales).coerceAtMost(capacity)
+            val rate = if (ms.modeEnum() == PublisherMode.SELF) 0.70f else (ms.royaltyRate / 100f)
+            val eventBonus = (bonusSales * ms.unitPrice * rate).toLong().coerceAtLeast(600L)
+            repository.updateManuscript(
+                ms.id,
+                mapOf(
+                    "signingEventDone" to true,
+                    "copiesSold" to newSold,
+                    "totalRevenue" to (ms.totalRevenue + eventBonus.toInt())
+                )
+            )
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money + eventBonus),
+                    "reputation" to (profile.reputation + 18),
+                    "readers" to (profile.readers + 65),
+                    "socialNeed" to (profile.socialNeed + 22).coerceAtMost(100),
+                    "funNeed" to (profile.funNeed + 16).coerceAtMost(100)
+                )
+            )
+            showToast("Moda imza günü büyük ilgi gördü! +$bonusSales satış · +$eventBonus ₺", "#C99A4E")
+        }
+    }
+
+    fun collectRoyaltyPayout(ms: Manuscript) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val payout = ms.pendingRoyalty.toLong()
+        if (payout <= 0L) return
+        viewModelScope.launch {
+            repository.updateManuscript(
+                ms.id,
+                mapOf(
+                    "pendingRoyalty" to 0,
+                    "totalRevenue" to (ms.totalRevenue + payout.toInt())
+                )
+            )
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf("money" to (profile.money + payout))
+            )
+            showToast("6 aylık telif hakedişi hesabına yattı: +$payout ₺", "#4F6F61")
+        }
+    }
+
+    fun orderReprint(ms: Manuscript) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val nextEdition = ms.edition + 1
+        val isSelf = ms.modeEnum() == PublisherMode.SELF
+        val selfCost = if (isSelf) (ms.printRun.coerceAtLeast(250) * 8L) else 0L
+        if (isSelf && profile.money < selfCost) {
+            showToast("${nextEdition}. baskı matbaa maliyeti için $selfCost ₺ gerekli.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            val reprintBonus = if (isSelf) 0L else (ms.advanceAmount / 4L).coerceAtLeast(1500L)
+            repository.updateManuscript(
+                ms.id,
+                mapOf(
+                    "edition" to nextEdition,
+                    "signingEventDone" to false,
+                    "stageProgress" to 100
+                )
+            )
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money - selfCost + reprintBonus),
+                    "reputation" to (profile.reputation + 22),
+                    "readers" to (profile.readers + 50)
+                )
+            )
+            val msg = if (isSelf) {
+                "“${ms.title}” $nextEdition. baskıya girdi! (-$selfCost ₺)"
+            } else {
+                "“${ms.title}” $nextEdition. baskıya girdi! (+$reprintBonus ₺ yeni baskı primi)"
+            }
+            showToast(msg, "#C99A4E")
+        }
+    }
+
     fun advanceManuscriptStage(ms: Manuscript) {
-        val next = ms.stageEnum().nextStage() ?: return
+        if (ms.revisionRequired) {
+            showToast("Önce editör revizyonunu tamamlamalısın.", "#E59535")
+            return
+        }
+        val currentStage = ms.stageEnum()
+        val next = currentStage.nextStage() ?: return
         viewModelScope.launch {
             val isNowPublished = next == PublishingStage.PUBLISHED
             val now = System.currentTimeMillis()
             val updates = mutableMapOf<String, Any>(
                 "stage" to next.name,
-                "stageProgress" to if (isNowPublished) 100 else 50,
-                "quality" to (ms.quality + 5).coerceAtMost(100),
+                "stageProgress" to if (isNowPublished) 100 else 30,
+                "quality" to (ms.quality + 3).coerceAtMost(100),
                 "updatedAtMs" to now
             )
+
+            // Realistic editorial gate: Board review can trigger a revision note for borderline manuscripts
+            if (currentStage == PublishingStage.BOARD_REVIEW && next == PublishingStage.CONTRACT && ms.publisherMode == PublisherMode.TRADITIONAL.name) {
+                val house = TURKISH_PUBLISHERS.firstOrNull { it.name.equals(ms.publisherName, ignoreCase = true) }
+                if (house != null && ms.quality < house.minQuality && ms.revisionNote.isNotBlank()) {
+                    updates["stage"] = PublishingStage.BOARD_REVIEW.name
+                    updates["stageProgress"] = 70
+                    updates["revisionRequired"] = true
+                    repository.updateManuscript(ms.id, updates)
+                    showToast("${house.name} revizyon talep etti! Notu inceleyip tamamla.", "#E59535")
+                    return@launch
+                }
+            }
+
+            if (next == PublishingStage.ISBN_BANDROL && ms.isbn.isBlank()) {
+                updates["isbn"] = "978-625-${kotlin.random.Random.nextInt(100, 999)}-${kotlin.random.Random.nextInt(10, 99)}"
+                updates["bandrolCode"] = "THG-${kotlin.random.Random.nextInt(10000, 99999)}"
+            }
+
             if (isNowPublished) {
                 val isbnCode = ms.isbn.ifBlank { "978-625-${kotlin.random.Random.nextInt(100, 999)}-${kotlin.random.Random.nextInt(10, 99)}" }
-                val initialSales = (ms.quality * 7 + kotlin.random.Random.nextInt(25, 75)).coerceAtLeast(40)
+                val bandrolCode = ms.bandrolCode.ifBlank { "THG-${kotlin.random.Random.nextInt(10000, 99999)}" }
+                val capacity = ms.printRun.coerceAtLeast(250)
+                val initialSales = (ms.quality * 6 + kotlin.random.Random.nextInt(25, 70)).coerceIn(40, capacity)
                 val rate = if (ms.modeEnum() == PublisherMode.SELF) 0.70f else (ms.royaltyRate / 100f)
                 val bookRevenue = (initialSales * ms.unitPrice * rate).toLong()
                 updates["isbn"] = isbnCode
+                updates["bandrolCode"] = bandrolCode
                 updates["copiesSold"] = initialSales
                 updates["totalRevenue"] = bookRevenue.toInt()
 
@@ -2056,7 +2366,7 @@ class GameViewModel(
                     )
                 }
                 repository.publishToShowcase(ms.copy(isbn = isbnCode, stage = next.name, copiesSold = initialSales))
-                showToast("“${ms.title}” resmen yayımlandı ve satışa çıktı! (+${bookRevenue} ₺ telif)", "#C99A4E")
+                showToast("“${ms.title}” kitapçılarda satışta! (+$bookRevenue ₺ ilk telif)", "#C99A4E")
             } else {
                 showToast("“${ms.title}”: ${next.label} aşamasına ilerledi.", "#4F6F61")
             }

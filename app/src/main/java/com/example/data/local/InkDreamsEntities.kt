@@ -397,6 +397,12 @@ data class ManuscriptEntity(
     val totalRevenue: Int,
     val venueBonus: Int,
     val coverHex: String,
+    val contractYears: Int = 3,
+    val edition: Int = 1,
+    val revisionRequired: Boolean = false,
+    val revisionNote: String = "",
+    val signingEventDone: Boolean = false,
+    val pendingRoyalty: Int = 0,
     val createdAtMs: Long,
     val updatedAtMs: Long
 ) {
@@ -426,6 +432,12 @@ data class ManuscriptEntity(
         totalRevenue = totalRevenue,
         venueBonus = venueBonus,
         coverHex = coverHex,
+        contractYears = contractYears,
+        edition = edition,
+        revisionRequired = revisionRequired,
+        revisionNote = revisionNote,
+        signingEventDone = signingEventDone,
+        pendingRoyalty = pendingRoyalty,
         createdAtMs = createdAtMs,
         updatedAtMs = updatedAtMs
     )
@@ -458,6 +470,12 @@ fun Manuscript.toEntity(docId: String, uid: String, now: Long = System.currentTi
         totalRevenue = totalRevenue.coerceAtLeast(0),
         venueBonus = venueBonus.coerceIn(0, 50),
         coverHex = coverHex.take(12),
+        contractYears = contractYears.coerceIn(1, 10),
+        edition = edition.coerceAtLeast(1),
+        revisionRequired = revisionRequired,
+        revisionNote = revisionNote.take(400),
+        signingEventDone = signingEventDone,
+        pendingRoyalty = pendingRoyalty.coerceAtLeast(0),
         createdAtMs = if (createdAtMs > 0L) createdAtMs else now,
         updatedAtMs = now
     )
