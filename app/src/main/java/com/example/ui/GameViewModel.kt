@@ -1610,15 +1610,26 @@ class GameViewModel(
 
     // --- Publishing / Writing Desk / Social Sheet Actions ---
 
-    fun openWritingDesk(venue: VenueId, specific: Manuscript?) {
+    fun openWritingDesk(venue: VenueId = VenueId.STUDIO, specific: Manuscript? = null) {
+        val penName = (profileState.value as? ProfileUiState.Ready)?.profile?.penName ?: "Yazar"
         val draft = specific
             ?: manuscripts.value.firstOrNull { it.stageEnum() == PublishingStage.DRAFT }
             ?: Manuscript(
                 userId = currentUserId,
-                title = "Yeni Taslak",
-                genre = "Roman",
-                authorName = (profileState.value as? ProfileUiState.Ready)?.profile?.penName ?: "Sim"
+                title = "Kadıköy Rüzgârı",
+                genre = "Edebi Roman",
+                synopsis = "Moda sahilinde başlayan, edebiyat ve hatıralarla örülü bir yaşam anlatısı.",
+                chapterText = "Moda İskelesi'nde akşam güneşi denize kavuşurken, sararmış defterimin kapağını açtım...",
+                authorName = penName,
+                quality = 46
             )
+        val desk = homeFurniture.value.firstOrNull { it.kind == FurnitureKind.DESK }
+        if (desk != null) {
+            val (fx, fz) = homeGridToWorld(desk.gridX, desk.gridZ)
+            _playerX.value = fx
+            _playerZ.value = fz
+            _playerFacing.value = 0f
+        }
         _activeDeskVenue.value = venue
         _activeManuscript.value = draft
         _isSeated.value = true
@@ -1640,7 +1651,6 @@ class GameViewModel(
                     current.copy(title = title, chapterText = chapterText, wordCount = wordCount, quality = quality, venueBonus = venue.qualityBonus, authorName = profile.penName)
                 ).onSuccess { newId ->
                     _activeManuscript.value = current.copy(id = newId, title = title, chapterText = chapterText, wordCount = wordCount, quality = quality)
-                    showToast("Taslak kaydedildi! Kalite: $quality", "#4F6F61")
                 }
             } else {
                 repository.updateManuscript(
@@ -1648,9 +1658,22 @@ class GameViewModel(
                     mapOf("title" to title, "chapterText" to chapterText, "wordCount" to wordCount, "quality" to quality, "venueBonus" to venue.qualityBonus)
                 ).onSuccess {
                     _activeManuscript.value = current.copy(title = title, chapterText = chapterText, wordCount = wordCount, quality = quality)
-                    showToast("Metin kaydedildi!", "#4F6F61")
                 }
             }
+
+            // Real author career progress, inspiration, and reputation gain:
+            val careerShiftProg = (wordCount / 10).coerceIn(5, 35)
+            val repBoost = if (quality >= 70) 6 else 2
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "workProgress" to (profile.workProgress + careerShiftProg).coerceAtMost(100),
+                    "reputation" to (profile.reputation + repBoost),
+                    "inspiration" to (profile.inspiration + 15).coerceAtMost(100),
+                    "funNeed" to (profile.funNeed + 8).coerceAtMost(100)
+                )
+            )
+            showToast("“$title” kaydedildi. ($wordCount kelime · Kalite: $quality)", "#4F6F61")
         }
     }
 
@@ -1668,17 +1691,136 @@ class GameViewModel(
         viewModelScope.launch {
             repository.updateManuscript(
                 ms.id,
-                mapOf("publisherMode" to PublisherMode.TRADITIONAL.name, "publisherName" to house.name, "royaltyRate" to house.royaltyRate, "advanceAmount" to house.advanceBase, "stage" to PublishingStage.PUBLISHED.name, "stageProgress" to 100)
+                mapOf(
+                    "publisherMode" to PublisherMode.TRADITIONAL.name,
+                    "publisherName" to house.name,
+                    "royaltyRate" to house.royaltyRate,
+                    "advanceAmount" to house.advanceBase,
+                    "stage" to PublishingStage.PUBLISHED.name,
+                    "stageProgress" to 100
+                )
             ).onSuccess {
-                repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money + house.advanceBase / 2), "reputation" to (profile.reputation + 15)))
+                repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money + house.advanceBase / 2), "reputation" to (profile.reputation + 20)))
+                repository.publishToShowcase(ms.copy(publisherName = house.name, stage = PublishingStage.PUBLISHED.name, copiesSold = 120))
                 showToast("“${ms.title}” yayımlandı! +${house.advanceBase / 2} ₺ avans", "#4F6F61")
             }
         }
     }
 
-    fun startSelfPublish(ms: Manuscript, paper: String, binding: String, printRun: Int, unitPrice: Int) = Unit
-    fun advanceManuscriptStage(ms: Manuscript) = Unit
-    fun signAuthor(author: SignableAuthor) = Unit
+    fun startSelfPublish(ms: Manuscript, paper: String, binding: String, printRun: Int, unitPrice: Int) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val printCost = (printRun * 14L).coerceAtLeast(1200L)
+        if (profile.money < printCost) {
+            showToast("Matbaa baskı maliyeti için $printCost ₺ gerekli.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            val isbnCode = "978-625-${kotlin.random.Random.nextInt(100, 999)}-${kotlin.random.Random.nextInt(10, 99)}"
+            val bandrol = "THG-${kotlin.random.Random.nextInt(10000, 99999)}"
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money - printCost),
+                    "reputation" to (profile.reputation + 20),
+                    "workProgress" to (profile.workProgress + 25).coerceAtMost(100)
+                )
+            )
+            repository.updateManuscript(
+                ms.id,
+                mapOf(
+                    "publisherMode" to PublisherMode.SELF.name,
+                    "publisherName" to "${profile.penName} Yayınları",
+                    "paperType" to paper,
+                    "bindingType" to binding,
+                    "printRun" to printRun,
+                    "unitPrice" to unitPrice,
+                    "stage" to PublishingStage.PRINTING.name,
+                    "stageProgress" to 35,
+                    "isbn" to isbnCode,
+                    "bandrolCode" to bandrol,
+                    "royaltyRate" to 75
+                )
+            )
+            showToast("Cağaloğlu Matbaası'nda $printRun adet baskı başladı! (-$printCost ₺)", "#C99A4E")
+        }
+    }
+
+    fun advanceManuscriptStage(ms: Manuscript) {
+        val next = ms.stageEnum().nextStage() ?: return
+        viewModelScope.launch {
+            val isNowPublished = next == PublishingStage.PUBLISHED
+            val now = System.currentTimeMillis()
+            val updates = mutableMapOf<String, Any>(
+                "stage" to next.name,
+                "stageProgress" to if (isNowPublished) 100 else 50,
+                "quality" to (ms.quality + 5).coerceAtMost(100),
+                "updatedAtMs" to now
+            )
+            if (isNowPublished) {
+                val isbnCode = ms.isbn.ifBlank { "978-625-${kotlin.random.Random.nextInt(100, 999)}-${kotlin.random.Random.nextInt(10, 99)}" }
+                val initialSales = (ms.quality * 7 + kotlin.random.Random.nextInt(25, 75)).coerceAtLeast(40)
+                val rate = if (ms.modeEnum() == PublisherMode.SELF) 0.70f else (ms.royaltyRate / 100f)
+                val bookRevenue = (initialSales * ms.unitPrice * rate).toLong()
+                updates["isbn"] = isbnCode
+                updates["copiesSold"] = initialSales
+                updates["totalRevenue"] = bookRevenue.toInt()
+
+                val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+                if (profile != null) {
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf(
+                            "money" to (profile.money + bookRevenue),
+                            "reputation" to (profile.reputation + 30),
+                            "workProgress" to (profile.workProgress + 40).coerceAtMost(100)
+                        )
+                    )
+                }
+                repository.publishToShowcase(ms.copy(isbn = isbnCode, stage = next.name, copiesSold = initialSales))
+                showToast("“${ms.title}” resmen yayımlandı ve satışa çıktı! (+${bookRevenue} ₺ telif)", "#C99A4E")
+            } else {
+                showToast("“${ms.title}”: ${next.label} aşamasına ilerledi.", "#4F6F61")
+            }
+            repository.updateManuscript(ms.id, updates)
+        }
+    }
+
+    fun signAuthor(author: SignableAuthor) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val advance = (author.signingCost * 0.65f).toLong()
+        if (profile.money < advance) {
+            showToast("Yazar sözleşmesi için $advance ₺ avans bütçesi gerekli.", "#A84A35")
+            return
+        }
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money - advance),
+                    "reputation" to (profile.reputation + 25)
+                )
+            )
+            repository.createManuscript(
+                Manuscript(
+                    userId = currentUserId,
+                    title = author.bookTitle,
+                    authorName = author.name,
+                    genre = author.genre,
+                    synopsis = author.synopsis,
+                    quality = author.quality,
+                    stage = PublishingStage.PUBLISHED.name,
+                    stageProgress = 100,
+                    publisherMode = PublisherMode.SIGNED_AUTHOR.name,
+                    publisherName = "${profile.penName} Yayın Evi",
+                    copiesSold = 150,
+                    unitPrice = 215,
+                    royaltyRate = 14,
+                    coverHex = author.coverHex
+                )
+            )
+            showToast("${author.name} ile yayın sözleşmesi imzalandı!", "#4F6F61")
+        }
+    }
 
     fun sendChat(text: String) {
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return

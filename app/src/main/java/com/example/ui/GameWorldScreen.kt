@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.RotateLeft
@@ -204,6 +205,25 @@ fun GameWorldScreen(
                                 Text(if (isSprinting) "Koşuyor" else "Yürü / Koş", style = MaterialTheme.typography.labelMedium, color = ParchmentLight)
                             }
                         }
+
+                        Surface(
+                            onClick = { viewModel.openWritingDesk(com.example.data.model.VenueId.STUDIO, null) },
+                            shape = RoundedCornerShape(50),
+                            color = Terracotta,
+                            border = BorderStroke(1.dp, BrassGold),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("top_bar_writing_desk_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.AutoStories, contentDescription = "Yazı Masası", tint = ParchmentLight, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Yazı Masası", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
+                            }
+                        }
                     } else {
                         Surface(
                             shape = RoundedCornerShape(50),
@@ -329,7 +349,9 @@ fun GameWorldScreen(
                             onHaveChild = { sim ->
                                 viewModel.interactWithNpc(sim, SimInteraction.HAVE_CHILD)
                             },
-                            onUseInventoryItem = viewModel::useInventoryItem
+                            onUseInventoryItem = viewModel::useInventoryItem,
+                            onOpenWritingDesk = { viewModel.openWritingDesk(com.example.data.model.VenueId.STUDIO, null) },
+                            onOpenPublishing = { viewModel.openPanel(ActivePanel.PUBLISHING) }
                         )
                     }
 
@@ -403,7 +425,8 @@ fun GameWorldScreen(
                         backgroundBonus = viewModel.backgroundQualityBonus(profile.background),
                         onTypingPulse = { },
                         onSaveText = viewModel::saveManuscriptText,
-                        onStandUp = viewModel::standUpFromDesk
+                        onStandUp = viewModel::standUpFromDesk,
+                        onOpenPublishing = { viewModel.openPanel(ActivePanel.PUBLISHING) }
                     )
                 }
             }

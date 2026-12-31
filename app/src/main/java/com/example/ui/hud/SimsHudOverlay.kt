@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Backpack
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CameraAlt
@@ -31,7 +32,9 @@ import androidx.compose.material.icons.rounded.ChildCare
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.HistoryEdu
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LocalPrintshop
 import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.People
@@ -310,6 +313,8 @@ fun SimsDrawerPanel(
     onSelectSimForPie: (SimNpcState) -> Unit,
     onHaveChild: (SimNpcState) -> Unit,
     onUseInventoryItem: (InventoryItem) -> Unit,
+    onOpenWritingDesk: () -> Unit = {},
+    onOpenPublishing: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (tab == HudDrawerTab.NONE || tab == HudDrawerTab.BUILD) return
@@ -323,7 +328,7 @@ fun SimsDrawerPanel(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
-            .heightIn(max = 360.dp)
+            .heightIn(max = 380.dp)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -409,6 +414,71 @@ fun SimsDrawerPanel(
                                             .testTag("go_to_work_button")
                                     ) {
                                         Text("İşe Git & Maaş Kazan (+$salary ₺)")
+                                    }
+                                }
+                            }
+                        }
+
+                        // Authoring Studio & Publishing shortcut card
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = InkNavy,
+                            border = BorderStroke(1.dp, BrassGold),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Icon(Icons.Rounded.AutoStories, contentDescription = null, tint = BrassGold, modifier = Modifier.size(18.dp))
+                                        Text("Yazarlık Stüdyosu & Matbaa", style = MaterialTheme.typography.titleSmall, color = ParchmentLight, fontWeight = FontWeight.Bold)
+                                    }
+                                    Text("İlham %${profile.inspiration}", style = MaterialTheme.typography.labelSmall, color = MarmaraTeal, fontWeight = FontWeight.SemiBold)
+                                }
+                                Text(
+                                    text = "Moda'daki yazı masanda romanını yaz, kelime hedeflerine ulaş veya Cağaloğlu Matbaası'nda kitabını yayınla.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ParchmentLight.copy(alpha = 0.85f)
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            onClose()
+                                            onOpenWritingDesk()
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Terracotta),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("drawer_open_editor_button")
+                                    ) {
+                                        Icon(Icons.Rounded.HistoryEdu, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Yazı Masası", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            onClose()
+                                            onOpenPublishing()
+                                        },
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BrassGold),
+                                        border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.7f)),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("drawer_open_publishing_button")
+                                    ) {
+                                        Icon(Icons.Rounded.LocalPrintshop, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Yayıncılık", fontSize = 11.sp)
                                     }
                                 }
                             }
