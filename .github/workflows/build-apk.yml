@@ -74,17 +74,60 @@ jobs:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            echo "Restoring app/google-services.json from GOOGLE_SERVICES_JSON secret"
-            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-          elif [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "Restoring app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret"
-            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
-          elif [ -f app/google-services.json ]; then
-            echo "Using repository app/google-services.json"
-          else
-            echo "::warning::app/google-services.json is missing. Add GOOGLE_SERVICES_JSON secret in GitHub repository settings for Firebase Auth & Firestore."
-          fi
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          gradle_text = Path("app/build.gradle.kts").read_text(encoding="utf-8")
+          m = re.search(r'applicationId\s*=\s*"([^"]+)"', gradle_text)
+          app_id = m.group(1) if m else ""
+          print(f"Detected applicationId: {app_id}")
+
+          def is_valid_for_app(raw: str) -> bool:
+              try:
+                  data = json.loads(raw)
+              except Exception:
+                  return False
+              clients = data.get("client") or []
+              if not app_id:
+                  return bool(clients)
+              for c in clients:
+                  pkg = (c.get("client_info") or {}).get("android_client_info", {}).get("package_name")
+                  if pkg == app_id:
+                      return True
+              return False
+
+          gs_path = Path("app/google-services.json")
+          if gs_path.is_file() and is_valid_for_app(gs_path.read_text(encoding="utf-8", errors="ignore")):
+              print("Using valid repository app/google-services.json")
+          else:
+              restored = False
+              secret_json = os.environ.get("GOOGLE_SERVICES_JSON", "").strip()
+              if secret_json and is_valid_for_app(secret_json):
+                  gs_path.write_text(secret_json, encoding="utf-8")
+                  print("Restored matching app/google-services.json from GOOGLE_SERVICES_JSON secret")
+                  restored = True
+              if not restored:
+                  secret_b64 = os.environ.get("GOOGLE_SERVICES_JSON_BASE64", "").strip()
+                  if secret_b64:
+                      try:
+                          decoded = base64.b64decode(secret_b64).decode("utf-8")
+                          if is_valid_for_app(decoded):
+                              gs_path.write_text(decoded, encoding="utf-8")
+                              print("Restored matching app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret")
+                              restored = True
+                      except Exception as exc:
+                          print(f"::warning::Failed to decode GOOGLE_SERVICES_JSON_BASE64: {exc}")
+              if not restored:
+                  if gs_path.is_file():
+                      print("::warning::Removing mismatched/invalid app/google-services.json so MissingGoogleServicesStrategy.WARN allows build")
+                      gs_path.unlink()
+                  else:
+                      print("::warning::app/google-services.json not present; building with MissingGoogleServicesStrategy.WARN")
+          PY
 
       - name: Build Debug APK
         run: |
