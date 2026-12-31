@@ -317,15 +317,15 @@ fun resolveWallCollision(
     walls: List<HomeWallSegment>,
     radius: Float = 0.30f
 ): Pair<Float, Float> {
-    if (walls.isEmpty()) return targetX to targetZ
+    if (walls.isEmpty()) return targetX.coerceIn(-58f, 58f) to targetZ.coerceIn(-58f, 58f)
 
     val solidWalls = walls.filter { it.kind != WallKind.DOOR }
-    if (solidWalls.isEmpty()) return targetX to targetZ
+    if (solidWalls.isEmpty()) return targetX.coerceIn(-58f, 58f) to targetZ.coerceIn(-58f, 58f)
 
     val halfTile = HOME_TILE_SIZE * 0.5f
     val halfThick = 0.08f + radius
 
-    // 1. Resolve X movement (keeping oldZ)
+    // 1. Resolve X movement
     var resolvedX = targetX
     val dx = targetX - oldX
     if (kotlin.math.abs(dx) > 1e-4f) {
@@ -346,7 +346,7 @@ fun resolveWallCollision(
         }
     }
 
-    // 2. Resolve Z movement (using resolvedX)
+    // 2. Resolve Z movement
     var resolvedZ = targetZ
     val dz = targetZ - oldZ
     if (kotlin.math.abs(dz) > 1e-4f) {
@@ -367,7 +367,7 @@ fun resolveWallCollision(
         }
     }
 
-    // 3. Sliding escape buffer if stuck
+    // 3. Anti-stick escape check
     for (w in solidWalls) {
         val (wx, wz) = wallEdgeWorldCenter(w.gridX, w.gridZ, w.orientation)
         if (w.orientation == WallOrientation.NORTH) {
@@ -376,7 +376,7 @@ fun resolveWallCollision(
             val zMin = wz - halfThick
             val zMax = wz + halfThick
             if (resolvedX in xMin..xMax && resolvedZ in zMin..zMax) {
-                resolvedZ = if (oldZ < wz) wz - halfThick - 0.04f else wz + halfThick + 0.04f
+                resolvedZ = if (oldZ < wz) wz - halfThick - 0.05f else wz + halfThick + 0.05f
             }
         } else {
             val zMin = wz - halfTile
@@ -384,12 +384,12 @@ fun resolveWallCollision(
             val xMin = wx - halfThick
             val xMax = wx + halfThick
             if (resolvedX in xMin..xMax && resolvedZ in zMin..zMax) {
-                resolvedX = if (oldX < wx) wx - halfThick - 0.04f else wx + halfThick + 0.04f
+                resolvedX = if (oldX < wx) wx - halfThick - 0.05f else wx + halfThick + 0.05f
             }
         }
     }
 
-    return resolvedX to resolvedZ
+    return resolvedX.coerceIn(-58f, 58f) to resolvedZ.coerceIn(-58f, 58f)
 }
 
 // --- Neighborhood Places around the Home Lot ---
