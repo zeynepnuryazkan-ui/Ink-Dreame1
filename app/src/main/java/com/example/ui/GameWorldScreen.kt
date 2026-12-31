@@ -561,13 +561,11 @@ fun GameWorldScreen(
                     PublisherMeetingSheet(
                         meeting = meeting,
                         manuscripts = manuscripts,
+                        writerName = profile.penName.ifBlank { profile.fullName },
                         onClose = viewModel::closePanel,
                         onSelectManuscript = viewModel::selectMeetingManuscript,
                         onSelectContractYears = viewModel::selectMeetingContractYears,
-                        onPitchVision = viewModel::negotiatePitchVision,
-                        onNegotiateRoyalty = viewModel::negotiateRoyalty,
-                        onNegotiateAdvance = viewModel::negotiateAdvance,
-                        onNegotiatePrintRun = viewModel::negotiatePrintRun,
+                        onAnswerChoice = viewModel::answerMeetingChoice,
                         onAcceptRevision = viewModel::acceptRevisionOffer,
                         onFinalizeDeal = viewModel::finalizePublisherDeal,
                         onOpenWritingDesk = { viewModel.openWritingDesk(activeDeskVenue, null) }

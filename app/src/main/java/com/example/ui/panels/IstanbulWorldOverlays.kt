@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Handshake
+import androidx.compose.material.icons.rounded.LocalCafe
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Payments
@@ -45,6 +47,7 @@ import androidx.compose.material.icons.rounded.Percent
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -57,6 +60,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +78,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.DistrictVenue
 import com.example.data.model.Manuscript
+import com.example.data.model.MeetingChoice
+import com.example.data.model.MeetingDialogueLine
+import com.example.data.model.MeetingStep
 import com.example.data.model.PublisherMeetingState
 import com.example.data.model.TURKISH_PUBLISHERS
 import com.example.ui.theme.BrassGold
@@ -481,13 +488,11 @@ private fun VenueDirectoryCard(
 fun PublisherMeetingSheet(
     meeting: PublisherMeetingState,
     manuscripts: List<Manuscript>,
+    writerName: String = "Yazar",
     onClose: () -> Unit,
     onSelectManuscript: (Manuscript) -> Unit,
     onSelectContractYears: (Int) -> Unit = {},
-    onPitchVision: () -> Unit,
-    onNegotiateRoyalty: () -> Unit,
-    onNegotiateAdvance: () -> Unit,
-    onNegotiatePrintRun: () -> Unit = {},
+    onAnswerChoice: (MeetingChoice) -> Unit = {},
     onAcceptRevision: () -> Unit = {},
     onFinalizeDeal: () -> Unit,
     onOpenWritingDesk: () -> Unit
@@ -496,13 +501,34 @@ fun PublisherMeetingSheet(
     val accentColor = remember(meeting.house.accentHex) { parseHexColor(meeting.house.accentHex, Terracotta) }
     val isNegotiating = meeting.decision == "NEGOTIATING"
     val isRevisionOffer = meeting.decision == "REVISION"
-    val canNegotiateRound = isNegotiating && meeting.roundsLeft > 0
     val selectedMs = manuscripts.firstOrNull { it.id == meeting.selectedManuscriptId }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(meeting.transcript.size) {
+        if (meeting.transcript.isNotEmpty()) {
+            listState.animateScrollToItem(meeting.transcript.lastIndex)
+        }
+    }
+
+    val editorInitials = remember(meeting.house.editorName) {
+        meeting.house.editorName.split(" ")
+            .filter { it.isNotBlank() }
+            .take(2)
+            .joinToString("") { it.first().uppercase() }
+            .ifBlank { "ED" }
+    }
+    val writerInitials = remember(writerName) {
+        writerName.split(" ")
+            .filter { it.isNotBlank() }
+            .take(2)
+            .joinToString("") { it.first().uppercase() }
+            .ifBlank { "YZ" }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.52f))
+            .background(Color.Black.copy(alpha = 0.58f))
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars),
         contentAlignment = Alignment.Center
@@ -510,21 +536,18 @@ fun PublisherMeetingSheet(
         Surface(
             shape = RoundedCornerShape(26.dp),
             color = ParchmentLight,
-            border = BorderStroke(1.5.dp, BrassGold.copy(alpha = 0.8f)),
+            border = BorderStroke(1.5.dp, BrassGold.copy(alpha = 0.85f)),
             shadowElevation = 22.dp,
             modifier = Modifier
-                .widthIn(max = 580.dp)
+                .widthIn(max = 600.dp)
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .fillMaxHeight(0.92f)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
                 .testTag("publisher_meeting_sheet")
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-            ) {
-                // Editorial Boardroom Header
-                Box(
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Header + Step Indicator
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(InkNavy)
@@ -532,41 +555,28 @@ fun PublisherMeetingSheet(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(5.dp)
+                            .height(4.dp)
                             .background(accentColor)
-                            .align(Alignment.TopCenter)
                     )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 18.dp, end = 8.dp, top = 16.dp, bottom = 14.dp),
+                            .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Handshake,
-                                    contentDescription = null,
-                                    tint = BrassGold,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Text(
-                                    text = meeting.house.name,
-                                    fontFamily = EditorialSerif,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 21.sp,
-                                    color = ParchmentLight,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(3.dp))
                             Text(
-                                text = "${meeting.house.editorName} · ${meeting.house.districtLabel} · ${meeting.house.specialty}",
+                                text = meeting.house.name,
+                                fontFamily = EditorialSerif,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 19.sp,
+                                color = ParchmentLight,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${meeting.house.districtLabel} · ${meeting.house.specialty}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = BrassGold,
                                 maxLines = 1,
@@ -587,13 +597,13 @@ fun PublisherMeetingSheet(
                                 text = when (meeting.decision) {
                                     "ACCEPTED" -> "İmzalandı"
                                     "REVISION" -> "Revizyon Şartlı"
-                                    "REJECTED" -> "Reddedildi"
-                                    else -> "Tur: ${meeting.roundsLeft}/3"
+                                    "REJECTED" -> "Kapanış"
+                                    else -> "Adım ${meeting.step.orderNumber}/5"
                                 },
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isRevisionOffer) InkNavyDeep else SurfaceWhite,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
 
@@ -604,371 +614,324 @@ fun PublisherMeetingSheet(
                             Icon(Icons.Rounded.Close, contentDescription = "Görüşmeyi Kapat", tint = ParchmentLight)
                         }
                     }
-                }
 
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // Mood & Late-Night Bonus Pill
-                    if (meeting.moodBonusLabel.isNotBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = if (meeting.moodBonusPct >= 0) ModaSageSoft else Terracotta.copy(alpha = 0.14f),
-                            border = BorderStroke(
-                                1.dp,
-                                if (meeting.moodBonusPct >= 0) ModaSage.copy(alpha = 0.45f) else Terracotta.copy(alpha = 0.4f)
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = if (meeting.moodBonusPct >= 0) ModaSage else Terracotta,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "Ruh Hali Etkisi: ${meeting.moodBonusLabel}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = InkNavy,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-
-                    // Manuscript Picker
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Sunulacak Dosya",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = InkMuted,
-                            fontWeight = FontWeight.Bold
-                        )
-                        if (manuscripts.isEmpty()) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = ParchmentWarm,
-                                border = BorderStroke(1.dp, ParchmentBorder),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "Henüz taslak dosyan yok.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = InkNavy,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    OutlinedButton(
-                                        onClick = onOpenWritingDesk,
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.height(48.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Yazı Masası")
-                                    }
-                                }
-                            }
-                        } else {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                manuscripts.forEach { ms ->
-                                    val selected = ms.id == meeting.selectedManuscriptId
-                                    FilterChip(
-                                        selected = selected,
-                                        onClick = { if (isNegotiating) onSelectManuscript(ms) },
-                                        enabled = isNegotiating,
-                                        label = {
-                                            Text(
-                                                text = "${ms.title.ifBlank { "İsimsiz" }} (K:${ms.quality})",
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                                maxLines = 1
-                                            )
-                                        },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = accentColor,
-                                            selectedLabelColor = SurfaceWhite,
-                                            containerColor = SurfaceWhite,
-                                            labelColor = InkNavy
-                                        ),
-                                        border = FilterChipDefaults.filterChipBorder(
-                                            enabled = isNegotiating,
-                                            selected = selected,
-                                            borderColor = ParchmentBorder
-                                        ),
-                                        modifier = Modifier.height(48.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Live Negotiation Metrics
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = SurfaceWhite,
-                        border = BorderStroke(1.dp, ParchmentBorder),
-                        modifier = Modifier.fillMaxWidth()
+                    // 5-Step Progress Strip
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                MeetingMetricBox(
-                                    icon = Icons.Rounded.RecordVoiceOver,
-                                    label = "İkna",
-                                    value = "%${meeting.persuasionScore}",
-                                    tint = if (meeting.persuasionScore >= 58) ModaSage else Terracotta,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                MeetingMetricBox(
-                                    icon = Icons.Rounded.Percent,
-                                    label = "Telif",
-                                    value = "%${meeting.offeredRoyalty}",
-                                    tint = MarmaraTeal,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                MeetingMetricBox(
-                                    icon = Icons.Rounded.Payments,
-                                    label = "Avans",
-                                    value = "${meeting.offeredAdvance} ₺",
-                                    tint = BrassGold,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(ParchmentWarm)
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "İlk Baskı: ${meeting.offeredPrintRun} adet",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = InkNavy,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "Sözleşme: ${meeting.offeredContractYears} yıl",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = InkNavy,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Süre:",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = InkMuted,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                listOf(2, 3, 5).forEach { yrs ->
-                                    val selected = meeting.offeredContractYears == yrs
-                                    FilterChip(
-                                        selected = selected,
-                                        onClick = { if (isNegotiating) onSelectContractYears(yrs) },
-                                        enabled = isNegotiating,
-                                        label = { Text("$yrs Yıl", fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = InkNavy,
-                                            selectedLabelColor = SurfaceWhite,
-                                            containerColor = SurfaceWhite,
-                                            labelColor = InkNavy
-                                        ),
-                                        border = FilterChipDefaults.filterChipBorder(
-                                            enabled = isNegotiating,
-                                            selected = selected,
-                                            borderColor = ParchmentBorder
-                                        ),
-                                        modifier = Modifier.height(48.dp)
-                                    )
+                        MeetingStep.entries.forEach { st ->
+                            val isCurrent = st == meeting.step && isNegotiating
+                            val isDone = st.ordinal < meeting.step.ordinal || !isNegotiating
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = when {
+                                    isCurrent -> BrassGold
+                                    isDone -> ModaSage.copy(alpha = 0.85f)
+                                    else -> InkNavyDeep.copy(alpha = 0.7f)
                                 }
-                            }
-
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "Yayın Kurulu İkna Gücü",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = InkMuted
-                                    )
-                                    Text(
-                                        text = "Hedef min. kalite: ${meeting.house.minQuality}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = InkMuted
-                                    )
-                                }
-                                LinearProgressIndicator(
-                                    progress = { (meeting.persuasionScore / 100f).coerceIn(0f, 1f) },
-                                    color = when {
-                                        meeting.persuasionScore >= 70 -> ModaSage
-                                        meeting.persuasionScore >= 46 -> BrassGold
-                                        else -> Terracotta
-                                    },
-                                    trackColor = ParchmentWarm,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(8.dp)
-                                        .clip(RoundedCornerShape(4.dp))
+                            ) {
+                                Text(
+                                    text = "${st.orderNumber}. ${st.label}",
+                                    fontSize = 10.sp,
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isCurrent) InkNavyDeep else ParchmentLight,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                                 )
                             }
                         }
                     }
 
-                    // Editor Reply Bubble
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = ParchmentWarm,
-                        border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.55f)),
-                        modifier = Modifier.fillMaxWidth()
+                    // Face-to-Face Stage Banner
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(InkNavyDeep.copy(alpha = 0.65f))
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
-                            modifier = Modifier.padding(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.Top
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(38.dp)
                                     .clip(CircleShape)
                                     .background(accentColor)
                             ) {
-                                Icon(
-                                    Icons.Rounded.Forum,
-                                    contentDescription = null,
-                                    tint = SurfaceWhite,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                Text(editorInitials, color = SurfaceWhite, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             }
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column {
                                 Text(
                                     text = meeting.house.editorName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = accentColor,
-                                    fontWeight = FontWeight.Bold
+                                    color = ParchmentLight,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "“${meeting.lastEditorReply}”",
-                                    fontFamily = EditorialSerif,
-                                    fontStyle = FontStyle.Italic,
-                                    fontSize = 14.sp,
-                                    lineHeight = 20.sp,
-                                    color = InkNavy
+                                    text = meeting.editorPersonality.label,
+                                    color = BrassGold,
+                                    fontSize = 10.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 6.dp)) {
+                            Icon(
+                                if (meeting.decision == "ACCEPTED") Icons.Rounded.Handshake else Icons.Rounded.LocalCafe,
+                                contentDescription = null,
+                                tint = BrassGold,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = meeting.step.label,
+                                color = ParchmentLight.copy(alpha = 0.8f),
+                                fontSize = 9.sp
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = writerName.ifBlank { "Yazar" },
+                                    color = ParchmentLight,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (meeting.moodBonusPct >= 0) "Ruh Hali +%${meeting.moodBonusPct}" else "Ruh Hali %${meeting.moodBonusPct}",
+                                    color = if (meeting.moodBonusPct >= 0) Color(0xFF8BE08E) else Color(0xFFF6A5A5),
+                                    fontSize = 10.sp,
+                                    maxLines = 1
+                                )
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Terracotta)
+                            ) {
+                                Text(writerInitials, color = SurfaceWhite, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                }
+
+                // Live Metrics & Terms Strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ParchmentWarm)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CompactTermPill(Icons.Rounded.VerifiedUser, "Güven %${meeting.trustScore}", if (meeting.trustScore >= 52) ModaSage else Terracotta)
+                    CompactTermPill(Icons.Rounded.RecordVoiceOver, "İkna %${meeting.persuasionScore}", if (meeting.persuasionScore >= 55) ModaSage else BrassGold)
+                    CompactTermPill(Icons.Rounded.Percent, "Telif %${meeting.offeredRoyalty}", MarmaraTeal)
+                    CompactTermPill(Icons.Rounded.Payments, "${meeting.offeredAdvance} ₺", InkNavy)
+                    CompactTermPill(Icons.Rounded.Print, "${meeting.offeredPrintRun} ad.", InkNavy)
+                    CompactTermPill(Icons.Rounded.Handshake, "${meeting.offeredContractYears} yıl", InkNavy)
+                    if (meeting.promoSupportGranted) {
+                        CompactTermPill(Icons.Rounded.AutoAwesome, "Tanıtım ✓", ModaSage)
+                    }
+                }
+
+                // Manuscript picker (compact, always accessible before signing)
+                if (isNegotiating && meeting.step == MeetingStep.GREETING) {
+                    if (manuscripts.isEmpty()) {
+                        Surface(
+                            color = SurfaceWhite,
+                            border = BorderStroke(1.dp, ParchmentBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Önce masada bir taslak başlatabilirsin.", style = MaterialTheme.typography.bodySmall, color = InkNavy, modifier = Modifier.weight(1f))
+                                OutlinedButton(onClick = onOpenWritingDesk, modifier = Modifier.height(48.dp)) {
+                                    Text("Yazı Masası", fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Dosya:", style = MaterialTheme.typography.labelSmall, color = InkMuted, fontWeight = FontWeight.Bold)
+                            manuscripts.forEach { ms ->
+                                val selected = ms.id == meeting.selectedManuscriptId
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onSelectManuscript(ms) },
+                                    label = { Text("${ms.title.ifBlank { "İsimsiz" }} (K:${ms.quality})", maxLines = 1, fontSize = 11.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = accentColor,
+                                        selectedLabelColor = SurfaceWhite,
+                                        containerColor = SurfaceWhite,
+                                        labelColor = InkNavy
+                                    ),
+                                    modifier = Modifier.height(48.dp)
                                 )
                             }
                         }
                     }
+                }
 
-                    // 4 Negotiation Action Buttons
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NegotiationActionButton(
-                            icon = Icons.Rounded.AutoStories,
-                            label = "Edebi Vizyonu Savun (+İkna)",
-                            containerColor = MarmaraTeal,
-                            enabled = canNegotiateRound,
-                            testTag = "negotiate_pitch_button",
-                            onClick = onPitchVision
-                        )
-                        NegotiationActionButton(
-                            icon = Icons.Rounded.Percent,
-                            label = "Telif Oranı Pazarlığı (+%2–3)",
-                            containerColor = InkNavy,
-                            enabled = canNegotiateRound,
-                            testTag = "negotiate_royalty_button",
-                            onClick = onNegotiateRoyalty
-                        )
-                        NegotiationActionButton(
-                            icon = Icons.Rounded.Payments,
-                            label = "Avans Artırımı İste (+%25)",
-                            containerColor = accentColor,
-                            enabled = canNegotiateRound,
-                            testTag = "negotiate_advance_button",
-                            onClick = onNegotiateAdvance
-                        )
-                        NegotiationActionButton(
-                            icon = Icons.Rounded.Print,
-                            label = "İlk Baskı Adedi (+1000)",
-                            containerColor = ModaSage,
-                            enabled = canNegotiateRound,
-                            testTag = "negotiate_printrun_button",
-                            onClick = onNegotiatePrintRun
-                        )
+                // Live Dialogue Transcript
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(meeting.transcript) { line ->
+                        DialogueBubbleRow(line = line, editorAccent = accentColor)
                     }
+                }
 
-                    // Primary Finalize / Accept Revision / Complete Button
-                    Button(
-                        onClick = {
-                            when {
-                                isNegotiating -> onFinalizeDeal()
-                                isRevisionOffer -> onAcceptRevision()
-                                else -> onClose()
-                            }
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = when (meeting.decision) {
-                                "ACCEPTED" -> ModaSage
-                                "REVISION" -> Terracotta
-                                else -> BrassGold
-                            },
-                            contentColor = if (meeting.decision == "ACCEPTED" || isRevisionOffer) SurfaceWhite else InkNavyDeep
-                        ),
+                // Bottom Response & Negotiation Area
+                Surface(
+                    color = SurfaceWhite,
+                    shadowElevation = 8.dp,
+                    border = BorderStroke(1.dp, ParchmentBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("finalize_publisher_deal_button")
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        Icon(
-                            when {
-                                isNegotiating -> Icons.Rounded.Handshake
-                                isRevisionOffer -> Icons.Rounded.Edit
-                                else -> Icons.Rounded.CheckCircle
-                            },
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = when (meeting.decision) {
-                                "ACCEPTED" -> "Görüşmeyi Tamamla"
-                                "REVISION" -> "Revizyon Şartını Kabul Et"
-                                "REJECTED" -> "Görüşmeyi Tamamla"
-                                else -> if (selectedMs != null) "Sözleşmeyi İmzala" else "Sözleşmeyi İmzala (Dosya Seç)"
-                            },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
+                        if (isNegotiating && meeting.step == MeetingStep.NEGOTIATION) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Sözleşme Süresi · Kalan Pazarlık Hakkı: ${meeting.roundsLeft}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = InkMuted,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    listOf(2, 3, 5).forEach { yrs ->
+                                        val selected = meeting.offeredContractYears == yrs
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { onSelectContractYears(yrs) },
+                                            label = { Text("$yrs Yıl", fontSize = 10.sp) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = InkNavy,
+                                                selectedLabelColor = SurfaceWhite,
+                                                containerColor = ParchmentWarm,
+                                                labelColor = InkNavy
+                                            ),
+                                            modifier = Modifier.height(48.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (isNegotiating && meeting.currentChoices.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                meeting.currentChoices.forEach { choice ->
+                                    DialogueChoiceCard(
+                                        choice = choice,
+                                        accentColor = if (meeting.step == MeetingStep.NEGOTIATION) InkNavy else accentColor,
+                                        onClick = { onAnswerChoice(choice) }
+                                    )
+                                }
+                            }
+                        }
+
+                        // Primary Decision / Finalize / Revision Button
+                        val showPrimary = meeting.step == MeetingStep.NEGOTIATION ||
+                            meeting.step == MeetingStep.DECISION ||
+                            !isNegotiating
+                        if (showPrimary) {
+                            Button(
+                                onClick = {
+                                    when {
+                                        isNegotiating -> onFinalizeDeal()
+                                        isRevisionOffer -> onAcceptRevision()
+                                        else -> onClose()
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = when (meeting.decision) {
+                                        "ACCEPTED" -> ModaSage
+                                        "REVISION" -> Terracotta
+                                        else -> BrassGold
+                                    },
+                                    contentColor = if (meeting.decision == "ACCEPTED" || isRevisionOffer) SurfaceWhite else InkNavyDeep
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                                    .testTag("finalize_publisher_deal_button")
+                            ) {
+                                Icon(
+                                    when {
+                                        isNegotiating -> Icons.Rounded.Handshake
+                                        isRevisionOffer -> Icons.Rounded.Edit
+                                        else -> Icons.Rounded.CheckCircle
+                                    },
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = when (meeting.decision) {
+                                        "ACCEPTED" -> "Görüşmeyi Tamamla"
+                                        "REVISION" -> "Revizyon Listesini Kabul Et (2. Randevu)"
+                                        "REJECTED" -> "Görüşmeyi Tamamla"
+                                        else -> if (selectedMs != null) "Teklifi Gör & Karara Geç" else "Karara Geç (Dosya Seç)"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -977,57 +940,139 @@ fun PublisherMeetingSheet(
 }
 
 @Composable
-private fun MeetingMetricBox(
-    icon: ImageVector,
-    label: String,
-    value: String,
-    tint: Color,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally
+private fun CompactTermPill(icon: ImageVector, text: String, tint: Color) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = SurfaceWhite,
+        border = BorderStroke(1.dp, ParchmentBorder)
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = InkNavy
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = InkMuted
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
+            Text(text, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = InkNavy, maxLines = 1)
+        }
     }
 }
 
 @Composable
-private fun NegotiationActionButton(
-    icon: ImageVector,
-    label: String,
-    containerColor: Color,
-    enabled: Boolean,
-    testTag: String,
+private fun DialogueBubbleRow(
+    line: MeetingDialogueLine,
+    editorAccent: Color
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (line.isEditor) Arrangement.Start else Arrangement.End
+    ) {
+        Surface(
+            shape = RoundedCornerShape(
+                topStart = 16.dp,
+                topEnd = 16.dp,
+                bottomStart = if (line.isEditor) 4.dp else 16.dp,
+                bottomEnd = if (line.isEditor) 16.dp else 4.dp
+            ),
+            color = if (line.isEditor) SurfaceWhite else InkNavy,
+            border = BorderStroke(
+                1.dp,
+                if (line.isEditor) editorAccent.copy(alpha = 0.4f) else BrassGold.copy(alpha = 0.55f)
+            ),
+            modifier = Modifier.widthIn(max = 420.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = line.speaker,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (line.isEditor) editorAccent else BrassGold
+                    )
+                    if (line.toneTag.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (line.isEditor) ParchmentWarm else InkNavyDeep
+                        ) {
+                            Text(
+                                text = line.toneTag,
+                                fontSize = 9.sp,
+                                color = if (line.isEditor) InkMuted else ParchmentLight,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = line.text,
+                    fontFamily = if (line.isEditor) EditorialSerif else MaterialTheme.typography.bodyMedium.fontFamily,
+                    fontStyle = if (line.isEditor) FontStyle.Italic else FontStyle.Normal,
+                    fontSize = 13.5.sp,
+                    lineHeight = 19.sp,
+                    color = if (line.isEditor) InkNavy else ParchmentLight
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DialogueChoiceCard(
+    choice: MeetingChoice,
+    accentColor: Color,
     onClick: () -> Unit
 ) {
-    Button(
+    Surface(
         onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = containerColor,
-            contentColor = SurfaceWhite
-        ),
+        shape = RoundedCornerShape(14.dp),
+        color = ParchmentWarm,
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .testTag(testTag)
+            .testTag("meeting_choice_${choice.id}")
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = choice.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = InkNavy
+                )
+                if (choice.subtitle.isNotBlank()) {
+                    Text(
+                        text = choice.subtitle,
+                        fontSize = 11.sp,
+                        color = InkMuted,
+                        maxLines = 2
+                    )
+                }
+            }
+            if (choice.toneTag.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = accentColor
+                ) {
+                    Text(
+                        text = choice.toneTag,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SurfaceWhite,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
     }
 }

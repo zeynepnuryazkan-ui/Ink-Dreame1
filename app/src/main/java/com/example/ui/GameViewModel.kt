@@ -7,8 +7,12 @@ import com.example.data.local.LocalInkDreamsRepository
 import com.example.data.model.CameraMode
 import com.example.data.model.ChatMessage
 import com.example.data.model.DistrictVenue
+import com.example.data.model.EditorPersonality
 import com.example.data.model.FurnitureKind
 import com.example.data.model.GameToast
+import com.example.data.model.MeetingChoice
+import com.example.data.model.MeetingDialogueLine
+import com.example.data.model.MeetingStep
 import com.example.data.model.HOME_GRID_COLS
 import com.example.data.model.HOME_GRID_ROWS
 import com.example.data.model.HOME_LOT_CENTER_X
@@ -1457,38 +1461,271 @@ class GameViewModel(
         }
     }
 
-    // --- Live In-Person Publisher Meeting & Royalty Negotiation ---
+    // --- Live In-Person Publisher Interview (5-Step Branching Dialogue Engine) ---
+
+    private fun personalityForHouse(house: PublisherHouse): EditorPersonality = when {
+        house.name.contains("Pera", ignoreCase = true) -> EditorPersonality.LITERARY
+        house.name.contains("Bosphorus", ignoreCase = true) -> EditorPersonality.HISTORICAL
+        house.name.contains("Anadolu", ignoreCase = true) -> EditorPersonality.INTELLECTUAL
+        house.name.contains("Marmara", ignoreCase = true) -> EditorPersonality.COMMERCIAL
+        else -> EditorPersonality.MODERN_URBAN
+    }
+
+    private fun buildChoicesForStep(
+        step: MeetingStep,
+        house: PublisherHouse,
+        personality: EditorPersonality,
+        ms: Manuscript?,
+        trust: Int,
+        persuasion: Int,
+        promoGranted: Boolean
+    ): List<MeetingChoice> {
+        val title = ms?.title?.ifBlank { "dosyanız" } ?: "taslağınız"
+        return when (step) {
+            MeetingStep.GREETING -> listOf(
+                MeetingChoice(
+                    id = "greet_warm",
+                    label = "Samimi & Mütevazı Giriş",
+                    subtitle = "Çay için teşekkür edip kitaba duyduğun heyecanı paylaş",
+                    toneTag = "Samimi",
+                    spokenText = "Çayınız için teşekkürler ${house.editorName}. Yıllardır ${house.name} kitaplarıyla büyüdüm; burada olmak benim için çok özel.",
+                    trustDelta = if (personality == EditorPersonality.MODERN_URBAN || personality == EditorPersonality.LITERARY) 12 else 7,
+                    persuasionDelta = 4,
+                    editorReply = "Ne güzel söylediniz! Yazarlarımızla uzun soluklu dostluklar kurmayı severiz. Hadi dosyanıza geçelim: “$title” tek cümlede neyi anlatıyor ve okurda nasıl bir iz bırakacak?"
+                ),
+                MeetingChoice(
+                    id = "greet_confident",
+                    label = "Profesyonel & İddialı Giriş",
+                    subtitle = "Piyasa hedefi ve eserinin potansiyeliyle masaya otur",
+                    toneTag = "Profesyonel",
+                    spokenText = "Zaman ayırdığınız için teşekkürler. “$title” bu sezon ${house.specialty.lowercase()} rafında ciddi bir boşluğu dolduracak.",
+                    trustDelta = if (personality == EditorPersonality.COMMERCIAL || personality == EditorPersonality.HISTORICAL) 10 else 2,
+                    persuasionDelta = if (personality == EditorPersonality.COMMERCIAL) 12 else 7,
+                    editorReply = "Kendinize güvenmeniz hoşuma gitti. Yayın kurulu da tam bu netliği arıyor. Peki söyleyin: “$title” okura nasıl bir dünya vaat ediyor, hedef kitleniz kim?"
+                ),
+                MeetingChoice(
+                    id = "greet_artistic",
+                    label = "Edebi & Düşünsel Giriş",
+                    subtitle = "İstanbul sokaklarından doğan ilham hikâyesini anlat",
+                    toneTag = "Edebi",
+                    spokenText = "Bu metni gece yarıları Moda sahilinde ve Cağaloğlu notlarında demledim; aceleye gelmiş bir hikâye değil.",
+                    trustDelta = if (personality == EditorPersonality.LITERARY || personality == EditorPersonality.INTELLECTUAL) 13 else 5,
+                    persuasionDelta = 8,
+                    editorReply = "Demlenmiş metinlerin kokusu ilk sayfadan anlaşılır. Dinlemeye hazırım: “$title” benzer kitaplardan hangi yönüyle ayrılıyor?"
+                )
+            )
+
+            MeetingStep.PITCH -> listOf(
+                MeetingChoice(
+                    id = "pitch_literary",
+                    label = "Karakter & İnsan Ruhunu Vurgula",
+                    subtitle = "İç dünyalar, dil işçiliği ve kalıcı edebiyat iddiası",
+                    toneTag = "Edebi Derinlik",
+                    spokenText = "“$title”, olaydan çok karakterlerin iç çatışmasını ve İstanbul'un sessiz hafızasını anlatıyor; yıllar sonra da okunsun istedim.",
+                    trustDelta = if (personality == EditorPersonality.LITERARY || personality == EditorPersonality.INTELLECTUAL) 14 else 4,
+                    persuasionDelta = if (personality == EditorPersonality.LITERARY || personality == EditorPersonality.INTELLECTUAL) 15 else 5,
+                    editorReply = when (personality) {
+                        EditorPersonality.LITERARY, EditorPersonality.INTELLECTUAL ->
+                            "Tam da bizim okurumuzun aradığı şey bu! Yine de açık konuşayım: dosyayı okurken birkaç kritik not aldım."
+                        else ->
+                            "Üslubunuz kıymetli. Ticari ritmi biraz konuşmamız gerekecek ama dürüst eleştirilerimi paylaşayım."
+                    }
+                ),
+                MeetingChoice(
+                    id = "pitch_commercial",
+                    label = "Tempo, Merak & Okur Kitlesini Anlat",
+                    subtitle = "Sayfa çevirten kurgu, geniş genç okur ve seri potansiyeli",
+                    toneTag = "Ticari Güç",
+                    spokenText = "İlk bölümde okuru yakalayan güçlü bir düğüm var. Sosyal medyada ve kitap kulüplerinde hızla konuşulacak bir ritim kurdum.",
+                    trustDelta = if (personality == EditorPersonality.COMMERCIAL) 12 else 3,
+                    persuasionDelta = if (personality == EditorPersonality.COMMERCIAL) 16 else 6,
+                    editorReply = when (personality) {
+                        EditorPersonality.COMMERCIAL ->
+                            "Harika! Satış ekibimiz böyle net bir vizyonu sever. Şimdi editörlük masasında gördüğüm notlara bakalım."
+                        else ->
+                            "Ritmi düşünmeniz iyi; ama biz sadece hızlı tüketilen değil, iz bırakan metin isteriz. Dosya notlarıma geçelim."
+                    }
+                ),
+                MeetingChoice(
+                    id = "pitch_atmosphere",
+                    label = "Dönem, Mekân & Araştırma Derinliğini Sun",
+                    subtitle = "Gerçek mekânlar, titiz gözlem ve özgün atmosfer",
+                    toneTag = "Atmosfer",
+                    spokenText = "Her sahneyi yerinde gözlemleyerek yazdım; vapurlardan sahaflara kadar İstanbul'un dokusu hikâyenin yaşayan bir karakteri.",
+                    trustDelta = if (personality == EditorPersonality.HISTORICAL || personality == EditorPersonality.MODERN_URBAN) 14 else 6,
+                    persuasionDelta = if (personality == EditorPersonality.HISTORICAL || personality == EditorPersonality.MODERN_URBAN) 14 else 7,
+                    editorReply = "Mekân duygusu gerçekten canlı! Şimdi samimi bir dosya değerlendirmesi yapıp ardından şartları konuşalım."
+                )
+            )
+
+            MeetingStep.CRITIQUE -> {
+                val wordInfo = if ((ms?.wordCount ?: 0) < 120) {
+                    "Metnin hacmi henüz biraz kısa ama özü sağlam."
+                } else {
+                    "Anlatı hacmi ve sahne geçişleri oturmuş görünüyor."
+                }
+                listOf(
+                    MeetingChoice(
+                        id = "crit_open",
+                        label = "Eleştiriye Açık & İşbirlikçi Ol",
+                        subtitle = "Editörle ortak çalışmaya ve gerekirse revizyona sıcak bak",
+                        toneTag = "İşbirlikçi",
+                        spokenText = "Çok haklı bir gözlem. $wordInfo İyi bir editörün dokunuşuyla metnin çok daha güçleneceğine inanıyorum.",
+                        trustDelta = 15,
+                        persuasionDelta = 10,
+                        editorReply = "Bir yazarın eleştiriye bu kadar açık olması bizim için en büyük güvence! Şimdi sözleşme şartlarını ve karşılıklı teklifleri masaya yatıralım."
+                    ),
+                    MeetingChoice(
+                        id = "crit_defend",
+                        label = "Sanatsal Tercihini Saygıyla Savun",
+                        subtitle = "Neden bu tempoyu seçtiğini güçlü gerekçeyle açıkla",
+                        toneTag = "Kararlı",
+                        spokenText = "O sessiz bölümleri bilerek bıraktım; okurun nefes alıp karakterle bağ kurması finaldeki kırılmayı büyütüyor.",
+                        trustDelta = if (personality == EditorPersonality.LITERARY || personality == EditorPersonality.INTELLECTUAL) 10 else 2,
+                        persuasionDelta = 13,
+                        editorReply = "Gerekçeniz güçlü; ne yaptığını bilen yazarla tartışmak keyifli. Haydi telif, avans ve baskı koşullarını konuşalım."
+                    ),
+                    MeetingChoice(
+                        id = "crit_plan",
+                        label = "Somut Revizyon & Lansman Planı Öner",
+                        subtitle = "Hem editör notlarını uygula hem de tanıtım takvimini sor",
+                        toneTag = "Stratejik",
+                        spokenText = "Notlarınızı maddeler halinde alıp hızlıca dönebilirim; aynı anda kapak ve lansman sürecini de planlamamız harika olur.",
+                        trustDelta = 11,
+                        persuasionDelta = 12,
+                        editorReply = "Profesyonel yaklaşımınız kurulumuzu etkiledi. Şimdi teklif ve karşı teklif aşamasına geçiyoruz!"
+                    )
+                )
+            }
+
+            MeetingStep.NEGOTIATION -> buildList {
+                add(
+                    MeetingChoice(
+                        id = "neg_royalty",
+                        label = "Telif Oranında Artış İste",
+                        subtitle = if (persuasion >= 52 && trust >= 48) "Güçlü şans · +%2–3 telif" else "Riskli · İkna biraz düşük",
+                        toneTag = "Karşı Teklif",
+                        spokenText = "Uzun vadeli motivasyon için telif oranımızda birkaç puanlık iyileştirme yapabilir miyiz?",
+                        trustDelta = if (persuasion >= 52 && trust >= 48) -2 else -9,
+                        persuasionDelta = -4,
+                        royaltyDelta = if (persuasion >= 52 && trust >= 48) (if (persuasion >= 75) 3 else 2) else 0,
+                        editorReply = if (persuasion >= 52 && trust >= 48) {
+                            "Emeğinize saygı duyuyoruz; telif oranınızı yukarı çekelim."
+                        } else {
+                            "Bu aşamada ilk baskı riskini biz taşıyoruz, telifte bu kadar esneyemiyoruz."
+                        }
+                    )
+                )
+                add(
+                    MeetingChoice(
+                        id = "neg_advance",
+                        label = "Avans Güvencesi Talep Et",
+                        subtitle = if (persuasion >= 56) "Yüksek şans · +%25 avans" else "Orta risk · Güven önemli",
+                        toneTag = "Finansal",
+                        spokenText = "Yazım ve tanıtım sürecine tamamen odaklanabilmem için avans tutarında artış talep ediyorum.",
+                        trustDelta = if (persuasion >= 56) -3 else -10,
+                        persuasionDelta = -5,
+                        advanceFactor = if (persuasion >= 56) 1.25f else 1f,
+                        editorReply = if (persuasion >= 56) {
+                            "Dosyanıza inanıyoruz; bütçeyi zorlayıp avansınızı artırabiliriz."
+                        } else {
+                            "Bu bütçe artışı için önce ilk baskının satış performansını görmemiz gerekiyor."
+                        }
+                    )
+                )
+                add(
+                    MeetingChoice(
+                        id = "neg_printrun",
+                        label = "Daha Geniş İlk Baskı & Dağıtım",
+                        subtitle = if (persuasion >= 52) "İlk baskı +1000 adet" else "Önce küçük baskı önerilir",
+                        toneTag = "Tiraj",
+                        spokenText = "Kitabın tüm bağımsız ve zincir kitapçılarda görünür olması için ilk baskıyı artırabilir miyiz?",
+                        trustDelta = if (persuasion >= 52) 1 else -6,
+                        persuasionDelta = -3,
+                        printRunDelta = if (persuasion >= 52) 1000 else 0,
+                        editorReply = if (persuasion >= 52) {
+                            "Dağıtım ağımızla görüştük; ilk baskıyı 1000 adet yükseltmeye onay veriyoruz!"
+                        } else {
+                            "İlk baskıda temkinli başlayıp tükenirse hızla 2. baskıya gitmek daha sağlıklı."
+                        }
+                    )
+                )
+                if (!promoGranted) {
+                    add(
+                        MeetingChoice(
+                            id = "neg_promo",
+                            label = "İmza Günü & Vitrin Tanıtım Desteği",
+                            subtitle = "Kabul edilirse çıkışta +İtibar & +Okur bonusu",
+                            toneTag = "Tanıtım",
+                            spokenText = "Teliften çok okurla buluşmak benim için önemli; lansman, vitrin ve imza günü desteği alabilir miyim?",
+                            trustDelta = 6,
+                            persuasionDelta = 4,
+                            grantsPromoSupport = true,
+                            editorReply = "Harika bir öncelik! Çıkış haftasında Moda ve Beyoğlu kitapçılarında imza günü ile vitrin desteği sözü veriyoruz."
+                        )
+                    )
+                }
+            }
+
+            MeetingStep.DECISION -> emptyList()
+        }
+    }
 
     fun openPublisherMeeting(venue: DistrictVenue) {
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
         val house = TURKISH_PUBLISHERS.firstOrNull { it.name.equals(venue.publisherHouseName, ignoreCase = true) }
             ?: TURKISH_PUBLISHERS.first()
+        val personality = personalityForHouse(house)
         val firstDraft = manuscripts.value.firstOrNull { it.stageEnum() == PublishingStage.DRAFT }
             ?: manuscripts.value.firstOrNull()
         val mood = computeSimMood(profile, _activeActionLabel.value)
         val (bonusPct, bonusLabel) = computeWritingMoodBonus(mood, _simMinuteOfDay.value)
-        val basePersuasion = ((firstDraft?.quality ?: 40) + (profile.reputation / 3) + bonusPct).coerceIn(20, 95)
+        val baseTrust = (50 + (profile.reputation / 4) + (bonusPct.coerceAtLeast(0) / 2)).coerceIn(30, 88)
+        val basePersuasion = ((firstDraft?.quality ?: 40) + (profile.reputation / 3) + bonusPct).coerceIn(22, 92)
+        val openingLine = "Hoş geldiniz ${profile.penName}! Ben ${house.editorName} (${house.name}). Çayınız sıcakken rahatça konuşalım; dosyanızı heyecanla bekliyoruz."
 
         _publisherMeeting.value = PublisherMeetingState(
             venue = venue,
             house = house,
+            editorPersonality = personality,
+            step = MeetingStep.GREETING,
             selectedManuscriptId = firstDraft?.id ?: "",
             offeredRoyalty = house.royaltyRate,
             offeredAdvance = house.advanceBase,
             offeredContractYears = 3,
             offeredPrintRun = 1000,
+            trustScore = baseTrust,
             persuasionScore = basePersuasion,
+            promoSupportGranted = false,
             roundsLeft = 3,
             moodBonusPct = bonusPct,
             moodBonusLabel = bonusLabel,
             decision = "NEGOTIATING",
-            lastEditorReply = "Hoş geldiniz ${profile.penName}! Ben ${house.editorName}. Çaylarımızı söylerken dosyanızı ve sözleşme koşullarımızı konuşalım."
+            lastEditorReply = openingLine,
+            transcript = listOf(
+                MeetingDialogueLine(
+                    speaker = house.editorName,
+                    text = openingLine,
+                    isEditor = true,
+                    toneTag = personality.label
+                )
+            ),
+            currentChoices = buildChoicesForStep(
+                step = MeetingStep.GREETING,
+                house = house,
+                personality = personality,
+                ms = firstDraft,
+                trust = baseTrust,
+                persuasion = basePersuasion,
+                promoGranted = false
+            )
         )
         _activePanel.value = ActivePanel.PUBLISHER_MEETING
     }
 
     fun selectMeetingManuscript(ms: Manuscript) {
         val cur = _publisherMeeting.value ?: return
+        if (cur.decision != "NEGOTIATING") return
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
         val contractDelta = when (cur.offeredContractYears) {
             2 -> -6
@@ -1496,10 +1733,13 @@ class GameViewModel(
             else -> 0
         }
         val basePersuasion = (ms.quality + (profile.reputation / 3) + cur.moodBonusPct + contractDelta).coerceIn(20, 95)
+        val note = "“${ms.title}” (${ms.genre} · ${ms.wordCount} kelime · Kalite ${ms.quality}) dosyasını masaya aldık."
         _publisherMeeting.value = cur.copy(
             selectedManuscriptId = ms.id,
             persuasionScore = basePersuasion,
-            lastEditorReply = "“${ms.title}” (${ms.wordCount} kelime · Kalite ${ms.quality}) dosyasını incelemeye aldık."
+            lastEditorReply = note,
+            transcript = cur.transcript + MeetingDialogueLine(cur.house.editorName, note, isEditor = true, toneTag = "Dosya"),
+            currentChoices = buildChoicesForStep(cur.step, cur.house, cur.editorPersonality, ms, cur.trustScore, basePersuasion, cur.promoSupportGranted)
         )
     }
 
@@ -1517,92 +1757,92 @@ class GameViewModel(
             else -> 0
         }
         val adjusted = (cur.persuasionScore - oldDelta + newDelta).coerceIn(15, 100)
-        val note = when (years) {
-            2 -> "2 yıllık kısa sözleşme istediniz; yayınevi yatırım riski nedeniyle biraz daha ikna bekliyor."
-            5 -> "5 yıllık uzun vadeli anlaşma yayın kurulumuzu memnun etti (+İkna)."
-            else -> "Standart 3 yıllık yayın hakkı sözleşmesi seçildi."
+        val trustAdjust = when (years) {
+            5 -> 4
+            2 -> -3
+            else -> 0
         }
+        val nextTrust = (cur.trustScore + trustAdjust).coerceIn(10, 100)
+        val note = when (years) {
+            2 -> "2 yıllık kısa sözleşme istediniz; yatırım riski nedeniyle biraz daha güven bekliyoruz."
+            5 -> "5 yıllık uzun vadeli ortaklık yayın kurulumuzu çok memnun etti."
+            else -> "Standart 3 yıllık yayın hakkı sözleşmesi masada."
+        }
+        val ms = manuscripts.value.firstOrNull { it.id == cur.selectedManuscriptId }
         _publisherMeeting.value = cur.copy(
             offeredContractYears = years,
             persuasionScore = adjusted,
-            lastEditorReply = note
+            trustScore = nextTrust,
+            lastEditorReply = note,
+            transcript = cur.transcript + MeetingDialogueLine(cur.house.editorName, note, isEditor = true, toneTag = "$years Yıl"),
+            currentChoices = buildChoicesForStep(cur.step, cur.house, cur.editorPersonality, ms, nextTrust, adjusted, cur.promoSupportGranted)
         )
     }
 
-    fun negotiatePitchVision() {
+    fun answerMeetingChoice(choice: MeetingChoice) {
         val cur = _publisherMeeting.value ?: return
-        if (cur.roundsLeft <= 0 || cur.decision != "NEGOTIATING") return
-        val boost = 14 + (cur.moodBonusPct.coerceAtLeast(0) / 3)
-        val nextScore = (cur.persuasionScore + boost).coerceAtMost(100)
+        if (cur.decision != "NEGOTIATING") return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val ms = manuscripts.value.firstOrNull { it.id == cur.selectedManuscriptId }
+
+        val nextTrust = (cur.trustScore + choice.trustDelta).coerceIn(10, 100)
+        val nextPersuasion = (cur.persuasionScore + choice.persuasionDelta).coerceIn(10, 100)
+        val nextRoyalty = (cur.offeredRoyalty + choice.royaltyDelta).coerceIn(6, 28)
+        val nextAdvance = (cur.offeredAdvance * choice.advanceFactor).toInt().coerceAtLeast(cur.house.advanceBase)
+        val nextPrintRun = (cur.offeredPrintRun + choice.printRunDelta).coerceIn(500, 5000)
+        val nextPromo = cur.promoSupportGranted || choice.grantsPromoSupport
+
+        val nextTranscript = cur.transcript + listOf(
+            MeetingDialogueLine(profile.penName.ifBlank { "Yazar" }, choice.spokenText, isEditor = false, toneTag = choice.toneTag),
+            MeetingDialogueLine(cur.house.editorName, choice.editorReply, isEditor = true, toneTag = cur.editorPersonality.label)
+        )
+
+        val nextStep: MeetingStep
+        val nextRoundsLeft: Int
+        when (cur.step) {
+            MeetingStep.GREETING -> {
+                nextStep = MeetingStep.PITCH
+                nextRoundsLeft = cur.roundsLeft
+            }
+            MeetingStep.PITCH -> {
+                nextStep = MeetingStep.CRITIQUE
+                nextRoundsLeft = cur.roundsLeft
+            }
+            MeetingStep.CRITIQUE -> {
+                nextStep = MeetingStep.NEGOTIATION
+                nextRoundsLeft = 3
+            }
+            MeetingStep.NEGOTIATION -> {
+                nextRoundsLeft = (cur.roundsLeft - 1).coerceAtLeast(0)
+                nextStep = if (nextRoundsLeft <= 0) MeetingStep.DECISION else MeetingStep.NEGOTIATION
+            }
+            MeetingStep.DECISION -> {
+                nextStep = MeetingStep.DECISION
+                nextRoundsLeft = 0
+            }
+        }
+
         _publisherMeeting.value = cur.copy(
-            persuasionScore = nextScore,
-            roundsLeft = cur.roundsLeft - 1,
-            lastEditorReply = "Anlatımınız yayın kurulumuzu gerçekten etkiledi! İkna gücünüz %$nextScore seviyesine çıktı."
+            step = nextStep,
+            trustScore = nextTrust,
+            persuasionScore = nextPersuasion,
+            offeredRoyalty = nextRoyalty,
+            offeredAdvance = nextAdvance,
+            offeredPrintRun = nextPrintRun,
+            promoSupportGranted = nextPromo,
+            roundsLeft = nextRoundsLeft,
+            lastEditorReply = choice.editorReply,
+            transcript = nextTranscript,
+            currentChoices = buildChoicesForStep(
+                step = nextStep,
+                house = cur.house,
+                personality = cur.editorPersonality,
+                ms = ms,
+                trust = nextTrust,
+                persuasion = nextPersuasion,
+                promoGranted = nextPromo
+            )
         )
-    }
-
-    fun negotiateRoyalty() {
-        val cur = _publisherMeeting.value ?: return
-        if (cur.roundsLeft <= 0 || cur.decision != "NEGOTIATING") return
-        val success = cur.persuasionScore >= 52
-        if (success) {
-            val bump = if (cur.persuasionScore >= 75) 3 else 2
-            val nextRate = (cur.offeredRoyalty + bump).coerceAtMost(28)
-            _publisherMeeting.value = cur.copy(
-                offeredRoyalty = nextRate,
-                persuasionScore = (cur.persuasionScore - 6).coerceAtLeast(15),
-                roundsLeft = cur.roundsLeft - 1,
-                lastEditorReply = "Peki, kaleminize güveniyoruz. Telif oranınızı +%$bump artırıp %$nextRate yapalım!"
-            )
-        } else {
-            _publisherMeeting.value = cur.copy(
-                persuasionScore = (cur.persuasionScore - 8).coerceAtLeast(10),
-                roundsLeft = cur.roundsLeft - 1,
-                lastEditorReply = "Bu oran için önce edebi vizyonunuzla kurulumuzu biraz daha ikna etmelisiniz."
-            )
-        }
-    }
-
-    fun negotiateAdvance() {
-        val cur = _publisherMeeting.value ?: return
-        if (cur.roundsLeft <= 0 || cur.decision != "NEGOTIATING") return
-        val success = cur.persuasionScore >= 58
-        if (success) {
-            val nextAdv = (cur.offeredAdvance * 1.25f).toInt()
-            _publisherMeeting.value = cur.copy(
-                offeredAdvance = nextAdv,
-                persuasionScore = (cur.persuasionScore - 8).coerceAtLeast(15),
-                roundsLeft = cur.roundsLeft - 1,
-                lastEditorReply = "İlk baskı için bütçemizi zorlayıp avansınızı $nextAdv ₺ seviyesine çıkarıyoruz!"
-            )
-        } else {
-            _publisherMeeting.value = cur.copy(
-                persuasionScore = (cur.persuasionScore - 6).coerceAtLeast(10),
-                roundsLeft = cur.roundsLeft - 1,
-                lastEditorReply = "Avans artırımı için dosyanızın kalite puanı veya kurul iknası henüz yeterli değil."
-            )
-        }
-    }
-
-    fun negotiatePrintRun() {
-        val cur = _publisherMeeting.value ?: return
-        if (cur.roundsLeft <= 0 || cur.decision != "NEGOTIATING") return
-        val success = cur.persuasionScore >= 54
-        if (success) {
-            val nextRun = (cur.offeredPrintRun + 1000).coerceAtMost(5000)
-            _publisherMeeting.value = cur.copy(
-                offeredPrintRun = nextRun,
-                persuasionScore = (cur.persuasionScore - 5).coerceAtLeast(15),
-                roundsLeft = cur.roundsLeft - 1,
-                lastEditorReply = "Dağıtım ekibimizle görüştük: ilk baskıyı $nextRun adede çıkarabiliriz!"
-            )
-        } else {
-            _publisherMeeting.value = cur.copy(
-                persuasionScore = (cur.persuasionScore - 5).coerceAtLeast(10),
-                roundsLeft = cur.roundsLeft - 1,
-                lastEditorReply = "Yüksek tiraj için biraz daha güçlü bir kurul iknası gerekiyor."
-            )
-        }
     }
 
     fun finalizePublisherDeal() {
@@ -1610,31 +1850,46 @@ class GameViewModel(
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
         val ms = manuscripts.value.firstOrNull { it.id == cur.selectedManuscriptId }
         if (ms == null) {
-            _publisherMeeting.value = cur.copy(lastEditorReply = "Önce görüşmek istediğiniz bir taslak dosya seçmelisiniz (veya Yazı Masası'nda yeni bir dosya oluşturun).")
+            val reply = "Önce masaya koyacağımız bir taslak dosya seçmelisiniz (veya Yazı Masası'nda yeni bir dosya oluşturun)."
+            _publisherMeeting.value = cur.copy(
+                lastEditorReply = reply,
+                transcript = cur.transcript + MeetingDialogueLine(cur.house.editorName, reply, isEditor = true, toneTag = "Not")
+            )
             return
         }
         val effectiveQuality = ms.quality + cur.moodBonusPct
-        val directAccept = cur.persuasionScore >= 56 || effectiveQuality >= cur.house.minQuality
-        val conditionalRevision = !directAccept && (cur.persuasionScore >= 40 || effectiveQuality >= cur.house.minQuality - 14)
+        val combinedScore = (cur.persuasionScore * 0.6f + cur.trustScore * 0.4f).toInt()
+        val directAccept = combinedScore >= 56 || effectiveQuality >= cur.house.minQuality
+        val conditionalRevision = !directAccept && (combinedScore >= 40 || effectiveQuality >= cur.house.minQuality - 14)
 
         if (conditionalRevision) {
+            val reply = "Sesinizi ve samimiyetinizi beğendik; fakat 1. ve 3. bölümlerde tempo ile karakter derinliği revizyonu istiyoruz. Revizyon listesini kabul ederseniz ikinci randevuda imzalayalım!"
             _publisherMeeting.value = cur.copy(
+                step = MeetingStep.DECISION,
                 decision = "REVISION",
-                lastEditorReply = "Kurulumuz dosyanızın sesini beğendi; ancak 1. ve 3. bölümlerde tempo ile karakter derinliği revizyonu istiyoruz. Revizyon şartını kabul ederseniz sözleşmeniz hazır!"
+                lastEditorReply = reply,
+                transcript = cur.transcript + MeetingDialogueLine(cur.house.editorName, reply, isEditor = true, toneTag = "Revizyon Şartlı"),
+                currentChoices = emptyList()
             )
             return
         }
 
         if (!directAccept) {
+            val reply = "Şimdilik dosya olgunlaşmamış görünüyor ama tanıştığımıza çok memnun oldum. Dosyayı güçlendirip tekrar çayımıza bekleriz."
             _publisherMeeting.value = cur.copy(
+                step = MeetingStep.DECISION,
                 decision = "REJECTED",
-                lastEditorReply = "Şimdilik dosya olgunlaşmamış görünüyor. Moda'da biraz daha yazıp gece ilhamıyla tekrar dönmenizi bekliyoruz."
+                lastEditorReply = reply,
+                transcript = cur.transcript + MeetingDialogueLine(cur.house.editorName, reply, isEditor = true, toneTag = "Kapanış"),
+                currentChoices = emptyList()
             )
             return
         }
 
         viewModelScope.launch {
             val advancePaid = cur.offeredAdvance / 2L
+            val promoBonusRep = if (cur.promoSupportGranted) 12 else 0
+            val promoBonusReaders = if (cur.promoSupportGranted) 30 else 0
             repository.updateManuscript(
                 ms.id,
                 mapOf(
@@ -1654,14 +1909,19 @@ class GameViewModel(
                 currentUserId,
                 mapOf(
                     "money" to (profile.money + advancePaid),
-                    "reputation" to (profile.reputation + 28),
-                    "readers" to (profile.readers + 40),
+                    "reputation" to (profile.reputation + 28 + promoBonusRep),
+                    "readers" to (profile.readers + 40 + promoBonusReaders),
                     "funNeed" to (profile.funNeed + 16).coerceAtMost(100)
                 )
             )
+            val promoLine = if (cur.promoSupportGranted) " Ayrıca vitrin ve imza günü desteği sözleşmede yer aldı!" else ""
+            val reply = "El sıkışalım! “${ms.title}” için ${cur.offeredContractYears} yıllık sözleşmeyi imzaladık. %${cur.offeredRoyalty} telif, ${cur.offeredPrintRun} adet ilk baskı ve +$advancePaid ₺ avans hesabınızda!$promoLine"
             _publisherMeeting.value = cur.copy(
+                step = MeetingStep.DECISION,
                 decision = "ACCEPTED",
-                lastEditorReply = "Tebrikler! “${ms.title}” için ${cur.offeredContractYears} yıllık sözleşmeyi imzaladık. %${cur.offeredRoyalty} telif, ${cur.offeredPrintRun} adet ilk baskı ve +$advancePaid ₺ avans hesabınızda!"
+                lastEditorReply = reply,
+                transcript = cur.transcript + MeetingDialogueLine(cur.house.editorName, reply, isEditor = true, toneTag = "İmzalandı ✓"),
+                currentChoices = emptyList()
             )
             showToast("${cur.house.name} ile sözleşme imzalandı! (+$advancePaid ₺ avans)", "#C99A4E")
         }
@@ -1687,9 +1947,12 @@ class GameViewModel(
                     "stageProgress" to 70
                 )
             )
+            val reply = "Çok profesyonel bir duruş! Revizyon notlarını Dosyalarım panelinden tamamladığınızda doğrudan sözleşmeye geçeceğiz."
             _publisherMeeting.value = cur.copy(
                 decision = "ACCEPTED",
-                lastEditorReply = "Harika bir profesyonel yaklaşım! Dosyalarım panelinden revizyonu tamamladığınızda doğrudan sözleşmeye geçeceğiz."
+                lastEditorReply = reply,
+                transcript = cur.transcript + MeetingDialogueLine(cur.house.editorName, reply, isEditor = true, toneTag = "2. Randevu"),
+                currentChoices = emptyList()
             )
             showToast("Revizyon şartlı kabul alındı! Dosyalarım'dan tamamla.", "#E59535")
         }

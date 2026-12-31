@@ -902,20 +902,64 @@ data class StreetCatState(
     var purringUntilMs: Long = 0L
 )
 
+enum class EditorPersonality(val label: String, val hint: String) {
+    LITERARY("Edebi & Derin", "Üslup ve karakter derinliğini önemser"),
+    HISTORICAL("Tarihsel & Titiz", "Araştırma ve atmosfer bütünlüğü arar"),
+    INTELLECTUAL("Felsefi & Özgün", "Yeni fikirler ve özgün ses sever"),
+    MODERN_URBAN("Modern & Sıcak", "Şehir ruhu ve samimi anlatıma bayılır"),
+    COMMERCIAL("Ticari & Vizyoner", "Tempo, satış gücü ve geniş kitle hedefler")
+}
+
+enum class MeetingStep(val label: String, val orderNumber: Int) {
+    GREETING("Karşılama", 1),
+    PITCH("Sunum", 2),
+    CRITIQUE("Eleştiri", 3),
+    NEGOTIATION("Pazarlık", 4),
+    DECISION("Karar", 5)
+}
+
+data class MeetingDialogueLine(
+    val speaker: String,
+    val text: String,
+    val isEditor: Boolean,
+    val toneTag: String = ""
+)
+
+data class MeetingChoice(
+    val id: String,
+    val label: String,
+    val subtitle: String = "",
+    val toneTag: String = "",
+    val spokenText: String = label,
+    val trustDelta: Int = 0,
+    val persuasionDelta: Int = 0,
+    val royaltyDelta: Int = 0,
+    val advanceFactor: Float = 1f,
+    val printRunDelta: Int = 0,
+    val grantsPromoSupport: Boolean = false,
+    val editorReply: String = ""
+)
+
 data class PublisherMeetingState(
     val venue: DistrictVenue,
     val house: PublisherHouse,
     val selectedManuscriptId: String = "",
+    val editorPersonality: EditorPersonality = EditorPersonality.MODERN_URBAN,
+    val step: MeetingStep = MeetingStep.GREETING,
     val offeredRoyalty: Int = house.royaltyRate,
     val offeredAdvance: Int = house.advanceBase,
     val offeredContractYears: Int = 3,
     val offeredPrintRun: Int = 1000,
+    val trustScore: Int = 55,
     val persuasionScore: Int = 50,
+    val promoSupportGranted: Boolean = false,
     val roundsLeft: Int = 3,
     val moodBonusPct: Int = 0,
     val moodBonusLabel: String = "",
     val decision: String = "NEGOTIATING", // NEGOTIATING, REVISION, ACCEPTED, REJECTED
-    val lastEditorReply: String = "Hoş geldiniz! Çayınız hazır. Yayın kurulumuz dosyanızı dinlemeye hazır."
+    val lastEditorReply: String = "Hoş geldiniz! Çayınız hazır. Yayın kurulumuz dosyanızı dinlemeye hazır.",
+    val transcript: List<MeetingDialogueLine> = emptyList(),
+    val currentChoices: List<MeetingChoice> = emptyList()
 )
 
 fun computeWritingMoodBonus(mood: SimMood, minuteOfDay: Int): Pair<Int, String> {
