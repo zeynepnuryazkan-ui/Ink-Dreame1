@@ -403,13 +403,23 @@ enum class DistrictVenue(
     val depth: Float,
     val height: Float,
     val roofHex: String,
-    val wallHex: String
+    val wallHex: String,
+    val districtLabel: String = "Kadıköy–Moda",
+    val isPublisher: Boolean = false,
+    val publisherHouseName: String = ""
 ) {
-    CAFE("Moda Kafe", "Kahve, kruvasan & sosyalleşme", -16.5f, -15.5f, 7.6f, 6.2f, 4.8f, "#A84A35", "#F3E8D4"),
-    PARK("Sahil Parkı", "Yürüyüş, koşu & temiz hava", -17.0f, 13.5f, 9.0f, 7.0f, 2.2f, "#4F6F61", "#DCE8D5"),
-    OFFICE("Kariyer Merkezi", "İşe git, toplantı & terfi", 17.5f, -15.5f, 8.8f, 7.0f, 9.6f, "#2F4E68", "#E3E7EC"),
-    MARKET("Tasarım & Market", "Yüzük, hediye & taze gıda", 17.5f, 12.5f, 7.4f, 6.0f, 5.2f, "#C99A4E", "#F5EFE2"),
-    PIER("Marmara İskelesi", "Romantik yürüyüş & evlilik", 0.0f, 22.0f, 6.2f, 9.0f, 0.8f, "#8A6240", "#A67C52")
+    CAFE("Moda Kafe", "Kahve, kruvasan & sosyalleşme", -16.5f, -15.5f, 7.6f, 6.2f, 4.8f, "#A84A35", "#F3E8D4", "Kadıköy–Moda"),
+    TEA_GARDEN("Moda Çay Bahçesi", "Semaver çayı, deniz havası & ilham", -18.5f, 13.5f, 8.6f, 6.4f, 1.4f, "#2F6E7E", "#EFE6D2", "Kadıköy Sahil"),
+    PARK("Sahil Parkı", "Yürüyüş, koşu & temiz hava", -28.0f, 13.8f, 8.4f, 6.8f, 2.2f, "#4F6F61", "#DCE8D5", "Kadıköy Sahil"),
+    BOOKSTORE("Sahaflar & Kütüphane", "Nadir kitaplar & +%25 yazı bonusu", -26.5f, -15.5f, 7.8f, 6.4f, 5.4f, "#3A5A6B", "#ECE5D5", "Cağaloğlu"),
+    OFFICE("Kariyer Merkezi", "İşe git, toplantı & terfi", 17.5f, -15.5f, 8.4f, 6.8f, 9.2f, "#2F4E68", "#E3E7EC", "Merkez Bulvar"),
+    MARKET("Tasarım & Kuyumcu", "Yüzük, hediye & taze gıda", 17.5f, 12.8f, 7.4f, 6.0f, 5.2f, "#C99A4E", "#F5EFE2", "Bahariye"),
+    PIER("Marmara İskelesi", "Vapur, gün batımı & evlilik teklifi", 0.0f, 22.0f, 6.6f, 9.2f, 0.8f, "#8A6240", "#A67C52", "Marmara Kıyısı"),
+    PUB_MODA_CIZGI("Moda Çizgi Yayınları", "Yayınevi · Modern Şehir Edebiyatı", 28.0f, 12.8f, 7.8f, 6.2f, 6.0f, "#A84A35", "#F4ECE0", "Kadıköy–Moda", true, "Moda Çizgi Yayınları"),
+    PUB_ANADOLU("Anadolu Kültür", "Yayınevi · Şiir, Deneme & Felsefe", -38.0f, -15.5f, 8.2f, 6.8f, 6.8f, "#4F6F61", "#EDE6D8", "Cağaloğlu / Babıâli", true, "Anadolu Kültür"),
+    PUB_PERA("Pera Edebiyat", "Yayınevi · Çağdaş Roman & Öykü", -24.0f, -31.0f, 8.6f, 7.2f, 8.4f, "#7C3E4F", "#F2E9DF", "Beyoğlu / Pera", true, "Pera Edebiyat"),
+    PUB_BOSPHORUS("Bosphorus Kitap", "Yayınevi · Tarihi Kurgu & Anı", 28.0f, -15.5f, 8.4f, 6.8f, 7.8f, "#2F6E7E", "#E7ECF0", "Karaköy / Galata", true, "Bosphorus Kitap"),
+    PUB_MARMARA("Marmara Prestige", "Yayınevi · Çok Satan & Çeviri", 22.0f, -31.0f, 9.2f, 7.4f, 10.6f, "#1B2A38", "#EFE8D6", "Beşiktaş / Boğaz", true, "Marmara Prestige")
 }
 
 // Compatibility alias for existing panels referencing VenueId/IstanbulDistrict
@@ -628,15 +638,18 @@ data class PublisherHouse(
     val specialty: String,
     val minQuality: Int,
     val royaltyRate: Int,
-    val advanceBase: Int
+    val advanceBase: Int,
+    val editorName: String = "Selin Hanım",
+    val districtLabel: String = "Cağaloğlu",
+    val accentHex: String = "#A84A35"
 )
 
 val TURKISH_PUBLISHERS = listOf(
-    PublisherHouse("Pera Edebiyat", "Çağdaş Roman & Öykü", 45, 12, 12000),
-    PublisherHouse("Bosphorus Kitap", "Tarihi Kurgu & Anı", 60, 15, 22000),
-    PublisherHouse("Anadolu Kültür", "Şiir, Deneme & Felsefe", 40, 10, 8500),
-    PublisherHouse("Moda Çizgi Yayınları", "Modern Şehir Edebiyatı", 30, 11, 7000),
-    PublisherHouse("Marmara Prestige", "Çok Satan & Çeviri Adayı", 72, 18, 38000)
+    PublisherHouse("Pera Edebiyat", "Çağdaş Roman & Öykü", 45, 12, 12000, "Leyla Demirkan", "Beyoğlu / Pera", "#7C3E4F"),
+    PublisherHouse("Bosphorus Kitap", "Tarihi Kurgu & Anı", 60, 15, 22000, "Tarık Aksoy", "Karaköy / Galata", "#2F6E7E"),
+    PublisherHouse("Anadolu Kültür", "Şiir, Deneme & Felsefe", 40, 10, 8500, "Hüseyin Bey", "Cağaloğlu / Babıâli", "#4F6F61"),
+    PublisherHouse("Moda Çizgi Yayınları", "Modern Şehir Edebiyatı", 30, 11, 7000, "Ece Yılmaz", "Kadıköy–Moda", "#A84A35"),
+    PublisherHouse("Marmara Prestige", "Çok Satan & Çeviri Adayı", 72, 18, 38000, "Kemal Soylu", "Beşiktaş / Boğaz", "#1B2A38")
 )
 
 data class RingOption(
@@ -867,4 +880,56 @@ sealed interface WorldTapTarget {
     data class HomeFurniture(val item: PlacedFurniture) : WorldTapTarget
     data class WallEdge(val wall: HomeWallSegment) : WorldTapTarget
     data class NeighborhoodVenue(val venue: DistrictVenue) : WorldTapTarget
+    data class StreetCat(val cat: StreetCatState) : WorldTapTarget
+}
+
+data class StreetCatState(
+    val id: String,
+    val name: String,
+    val coatHex: String,
+    val homeX: Float,
+    val homeZ: Float,
+    var posX: Float = homeX,
+    var posZ: Float = homeZ,
+    var facing: Float = 0f,
+    var purringUntilMs: Long = 0L
+)
+
+data class PublisherMeetingState(
+    val venue: DistrictVenue,
+    val house: PublisherHouse,
+    val selectedManuscriptId: String = "",
+    val offeredRoyalty: Int = house.royaltyRate,
+    val offeredAdvance: Int = house.advanceBase,
+    val persuasionScore: Int = 50,
+    val roundsLeft: Int = 3,
+    val moodBonusPct: Int = 0,
+    val moodBonusLabel: String = "",
+    val decision: String = "NEGOTIATING", // NEGOTIATING, ACCEPTED, REJECTED
+    val lastEditorReply: String = "Hoş geldiniz! Çayınız hazır. Yayın kurulumuz dosyanızı dinlemeye hazır."
+)
+
+fun computeWritingMoodBonus(mood: SimMood, minuteOfDay: Int): Pair<Int, String> {
+    val hour = (minuteOfDay / 60) % 24
+    val isLateNight = hour >= 23 || hour < 5
+    val moodPct = when (mood) {
+        SimMood.INSPIRED -> 15
+        SimMood.FOCUSED -> 10
+        SimMood.FLIRTY -> 8
+        SimMood.HAPPY -> 6
+        SimMood.ENERGIZED -> 5
+        SimMood.UNCOMFORTABLE -> -5
+        SimMood.STRESSED -> -12
+    }
+    val nightPct = if (isLateNight) 12 else 0
+    val total = moodPct + nightPct
+    val label = buildString {
+        if (isLateNight) append("Gece Yarısı İlhamı (+%12)")
+        if (moodPct != 0) {
+            if (isNotEmpty()) append(" · ")
+            val sign = if (moodPct > 0) "+" else ""
+            append("${mood.label} ($sign%$moodPct)")
+        }
+    }.ifBlank { "Sakin Zihin (+%0)" }
+    return total to label
 }

@@ -25,6 +25,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Handshake
+import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.SentimentVerySatisfied
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.WavingHand
@@ -50,6 +52,7 @@ import com.example.data.model.PlacedFurniture
 import com.example.data.model.PlayerProfile
 import com.example.data.model.SimNpcState
 import com.example.data.model.SimRole
+import com.example.data.model.StreetCatState
 import com.example.data.model.WorldTapTarget
 import com.example.ui.SimInteraction
 import com.example.ui.theme.BrassGold
@@ -71,6 +74,7 @@ fun SimsPieActionCard(
     onStoreFurniture: (PlacedFurniture) -> Unit,
     onSimInteraction: (SimNpcState, SimInteraction) -> Unit,
     onVenueInteract: (DistrictVenue) -> Unit,
+    onPetCat: (StreetCatState) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler { onDismiss() }
@@ -245,7 +249,7 @@ fun SimsPieActionCard(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(v.title, style = MaterialTheme.typography.titleMedium, color = ParchmentLight)
-                            Text(v.subtitle, style = MaterialTheme.typography.labelSmall, color = BrassGold)
+                            Text("${v.districtLabel} · ${v.subtitle}", style = MaterialTheme.typography.labelSmall, color = BrassGold)
                         }
                         IconButton(onClick = onDismiss) {
                             Icon(Icons.Rounded.Close, contentDescription = "Kapat", tint = ParchmentLight)
@@ -254,14 +258,67 @@ fun SimsPieActionCard(
                     Button(
                         onClick = { onVenueInteract(v) },
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Terracotta),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (v.isPublisher) BrassGold else Terracotta,
+                            contentColor = if (v.isPublisher) InkNavyDeep else SurfaceWhite
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
+                            .testTag("pie_venue_action_button")
                     ) {
-                        Icon(Icons.Rounded.DirectionsWalk, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(
+                            if (v.isPublisher) Icons.Rounded.Handshake else Icons.Rounded.DirectionsWalk,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Yürü & Ziyaret Et")
+                        Text(
+                            text = if (v.isPublisher) "Yürü & Kurulla Görüş" else "Yürü & Ziyaret Et",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                is WorldTapTarget.StreetCat -> {
+                    val cat = target.cat
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(BrassGold)
+                            ) {
+                                Icon(Icons.Rounded.Pets, contentDescription = null, tint = InkNavyDeep, modifier = Modifier.size(20.dp))
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(cat.name, style = MaterialTheme.typography.titleMedium, color = ParchmentLight)
+                                Text("İstanbul Sokak Kedisi", style = MaterialTheme.typography.labelSmall, color = BrassGold)
+                            }
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Kapat", tint = ParchmentLight)
+                        }
+                    }
+                    Button(
+                        onClick = { onPetCat(cat) },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ModaSage, contentColor = SurfaceWhite),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("pie_pet_cat_button")
+                    ) {
+                        Icon(Icons.Rounded.Pets, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Sev (+Mutluluk & +İlham)", fontWeight = FontWeight.Bold)
                     }
                 }
 

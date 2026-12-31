@@ -20,6 +20,7 @@ import com.example.data.model.PlayerProfile
 import com.example.data.model.RoutineActivity
 import com.example.data.model.SimMood
 import com.example.data.model.SimNpcState
+import com.example.data.model.StreetCatState
 import com.example.data.model.TimeMood
 import com.example.data.model.VehicleState
 import com.example.data.model.WallOrientation
@@ -49,6 +50,7 @@ data class WorldRenderSnapshot(
     val walls: List<HomeWallSegment>,
     val furniture: List<PlacedFurniture>,
     val vehicles: List<VehicleState>,
+    val cats: List<StreetCatState> = emptyList(),
     val cameraMode: CameraMode,
     val cameraYaw: Float,
     val cameraPitchOffset: Float,
@@ -62,6 +64,7 @@ data class WorldRenderSnapshot(
 
 sealed interface RayPickResult {
     data class PickedSim(val sim: SimNpcState) : RayPickResult
+    data class PickedCat(val cat: StreetCatState) : RayPickResult
     data class PickedFurniture(val item: PlacedFurniture) : RayPickResult
     data class PickedWallEdge(val gx: Int, val gz: Int, val orientation: WallOrientation, val existing: HomeWallSegment?) : RayPickResult
     data class PickedHomeTile(val gx: Int, val gz: Int) : RayPickResult
@@ -138,12 +141,12 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             groundColor = gndAmb,
             camPos = camPos,
             fogColor = floatArrayOf(skyR, skyG, skyB),
-            fogStart = 48f,
-            fogEnd = 108f
+            fogStart = 64f,
+            fogEnd = 148f
         )
 
-        // 1. Open world city, bay, beach, streets, venues, trees, vehicles
-        envRenderer.drawEnvironment(vpMatrix, snap.vehicles, snap.timeSec)
+        // 1. Open world city, bay, beach, streets, venues, Galata Tower, trees, vehicles & street cats
+        envRenderer.drawEnvironment(vpMatrix, snap.vehicles, snap.cats, snap.timeSec)
 
         // 2. Player's 10x8 Sims 4 lot, floor tiles, walls, doors, windows
         val floorStyle = HomeFloorStyle.entries.firstOrNull { it.name == snap.profile.homeFloorStyle } ?: HomeFloorStyle.OAK_PARQUET
@@ -278,6 +281,16 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
         }
         if (bestNpc != null) return RayPickResult.PickedSim(bestNpc)
 
+        // Street cats
+        for (cat in snap.cats) {
+            val t = GlMath.rayIntersectBox(
+                ray,
+                cat.posX - 0.50f, 0f, cat.posZ - 0.50f,
+                cat.posX + 0.50f, 0.85f, cat.posZ + 0.50f
+            )
+            if (t != null) return RayPickResult.PickedCat(cat)
+        }
+
         val furnHit = pickFurniture(ray, snap.furniture)
         if (furnHit != null) return RayPickResult.PickedFurniture(furnHit)
 
@@ -285,7 +298,7 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             val t = GlMath.rayIntersectBox(
                 ray,
                 venue.x - venue.width * 0.5f, 0f, venue.z - venue.depth * 0.5f,
-                venue.x + venue.width * 0.5f, venue.height + 0.5f, venue.z + venue.depth * 0.5f
+                venue.x + venue.width * 0.5f, venue.height + 0.8f, venue.z + venue.depth * 0.5f
             )
             if (t != null) return RayPickResult.PickedVenue(venue)
         }

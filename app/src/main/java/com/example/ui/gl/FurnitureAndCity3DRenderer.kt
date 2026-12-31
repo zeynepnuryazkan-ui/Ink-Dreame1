@@ -14,6 +14,7 @@ import com.example.data.model.HomeFloorStyle
 import com.example.data.model.HomeWallSegment
 import com.example.data.model.HomeWallStyle
 import com.example.data.model.PlacedFurniture
+import com.example.data.model.StreetCatState
 import com.example.data.model.VehicleKind
 import com.example.data.model.VehicleState
 import com.example.data.model.WallKind
@@ -22,6 +23,7 @@ import com.example.data.model.WallVisibilityMode
 import com.example.data.model.homeGridToWorld
 import com.example.data.model.wallEdgeWorldCenter
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -51,20 +53,21 @@ class FurnitureAndCity3DRenderer(
     fun drawEnvironment(
         vpMatrix: FloatArray,
         vehicles: List<VehicleState>,
+        cats: List<StreetCatState>,
         timeSec: Float
     ) {
-        // Expansive verdant ground terrain
+        // Expansive Istanbul peninsula ground terrain
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(0f, -0.30f, -6f, sx = 120f, sy = 0.5f, sz = 72f),
+            shader.buildModelMatrix(0f, -0.30f, -14f, sx = 158f, sy = 0.5f, sz = 104f),
             grassCol, specular = 0.02f
         )
 
-        // Distant coastal hills along north horizon
+        // Distant coastal hills along north horizon (Bosphorus ridge)
         val hills = arrayOf(
-            floatArrayOf(-38f, 5.5f, -38f, 34f, 13f, 18f),
-            floatArrayOf(0f, 7.5f, -42f, 44f, 17f, 20f),
-            floatArrayOf(38f, 6.0f, -39f, 36f, 14f, 18f)
+            floatArrayOf(-48f, 6.0f, -56f, 40f, 14f, 20f),
+            floatArrayOf(-8f, 8.5f, -60f, 52f, 19f, 22f),
+            floatArrayOf(38f, 6.5f, -56f, 44f, 15f, 20f)
         )
         for (h in hills) {
             shader.drawMesh(
@@ -77,75 +80,153 @@ class FurnitureAndCity3DRenderer(
         // Golden beach & Marmara sea at south (+Z > 15)
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(0f, -0.14f, 16.0f, sx = 120f, sy = 0.25f, sz = 4.2f),
+            shader.buildModelMatrix(0f, -0.14f, 16.5f, sx = 160f, sy = 0.25f, sz = 4.6f),
             sandCol, specular = 0.04f
         )
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(0f, -0.35f, 38f, sx = 140f, sy = 0.4f, sz = 42f),
+            shader.buildModelMatrix(0f, -0.35f, 42f, sx = 190f, sy = 0.4f, sz = 54f),
             seaCol, specular = 0.65f
         )
 
-        // Paved 2-lane avenue in front of home lot (z = 10.6) + cross avenue (x = -9.6 and +9.6)
+        // Expanded multi-district Istanbul road network
+        // 1. Moda–Kadıköy Sahil Caddesi (z = 10.6)
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(0f, -0.02f, 10.6f, sx = 94f, sy = 0.08f, sz = 4.6f),
+            shader.buildModelMatrix(0f, -0.02f, 10.6f, sx = 128f, sy = 0.08f, sz = 4.6f),
             roadCol, specular = 0.12f
         )
+        // 2. Cağaloğlu–Babıâli–Karaköy Bulvarı (z = -10.8)
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(0f, -0.02f, -10.8f, sx = 94f, sy = 0.08f, sz = 4.2f),
+            shader.buildModelMatrix(0f, -0.02f, -10.8f, sx = 128f, sy = 0.08f, sz = 4.2f),
             roadCol, specular = 0.12f
         )
+        // 3. İstiklal / Pera – Boğaz Üst Bulvarı (z = -24.5)
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(-10.5f, -0.02f, -2f, sx = 3.8f, sy = 0.08f, sz = 44f),
+            shader.buildModelMatrix(0f, -0.02f, -24.5f, sx = 128f, sy = 0.08f, sz = 4.0f),
             roadCol, specular = 0.12f
         )
-        shader.drawMesh(
-            meshes.cube, vpMatrix,
-            shader.buildModelMatrix(10.5f, -0.02f, -2f, sx = 3.8f, sy = 0.08f, sz = 44f),
-            roadCol, specular = 0.12f
-        )
+        // Cross avenues linking all districts north-south
+        for (ax in floatArrayOf(-32.5f, -10.5f, 10.5f, 34.0f)) {
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(ax, -0.02f, -11f, sx = 3.8f, sy = 0.08f, sz = 62f),
+                roadCol, specular = 0.12f
+            )
+        }
 
-        // Sidewalks around lot
+        // Sidewalks around home lot & districts
         shader.drawMesh(
             meshes.cube, vpMatrix,
             shader.buildModelMatrix(0f, 0.01f, 8.0f, sx = 22f, sy = 0.09f, sz = 1.4f),
             sidewalkCol, specular = 0.05f
         )
+        // Tramway steel tracks along Moda Sahil Caddesi (z = 10.6)
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(0f, 0.022f, 11.45f, sx = 124f, sy = 0.02f, sz = 0.08f),
+            metalCol, specular = 0.6f
+        )
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(0f, 0.022f, 11.95f, sx = 124f, sy = 0.02f, sz = 0.08f),
+            metalCol, specular = 0.6f
+        )
 
-        // Dashed center stripes along main front street
-        for (i in -8..8) {
+        // Dashed center stripes along main front street & Pera avenue
+        for (i in -11..11) {
             shader.drawMesh(
                 meshes.cube, vpMatrix,
-                shader.buildModelMatrix(i * 4.5f, 0.025f, 10.6f, sx = 2.0f, sy = 0.02f, sz = 0.16f),
+                shader.buildModelMatrix(i * 5.0f, 0.025f, 10.0f, sx = 2.0f, sy = 0.02f, sz = 0.16f),
+                roadLineCol, specular = 0.1f
+            )
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(i * 5.0f, 0.025f, -24.5f, sx = 2.0f, sy = 0.02f, sz = 0.16f),
                 roadLineCol, specular = 0.1f
             )
         }
 
-        // District 3D Buildings & Landmarks
+        // Iconic Galata Tower landmark in the Beyoğlu / Karaköy skyline
+        drawGalataTower(vpMatrix, -1.5f, -34.0f, timeSec)
+
+        // District 3D Buildings, Tea Garden, Bookstore & 5 Publishing Houses
         for (venue in DistrictVenue.entries) {
-            drawVenueBuilding(vpMatrix, venue)
+            drawVenueBuilding(vpMatrix, venue, timeSec)
         }
 
-        // Neighborhood Palm & Park Trees
+        // Neighborhood Palm, Plane & Park Trees across Istanbul
         val treeSpots = arrayOf(
             -11.2f to 7.8f, 11.2f to 7.8f, -14.5f to 7.8f, 14.5f to 7.8f,
             -21.5f to 13.0f, -13.0f to 15.0f, 12.5f to 15.0f, -22.5f to -11.0f,
-            23.0f to -11.0f, -6.5f to -8.5f, 6.5f to -8.5f
+            23.0f to -11.0f, -6.5f to -8.5f, 6.5f to -8.5f, -35.5f to 13.0f,
+            34.5f to 13.5f, -14.5f to -28.0f, 12.0f to -28.5f, -34.5f to -28.5f,
+            34.5f to -28.5f, -45.5f to -13.0f, 39.0f to -13.0f
         )
         for ((idx, pos) in treeSpots.withIndex()) {
-            drawTree(vpMatrix, pos.first, pos.second, isPalm = idx % 2 == 0, sway = sin(timeSec * 1.3f + idx) * 2.2f)
+            drawTree(vpMatrix, pos.first, pos.second, isPalm = idx % 3 == 0, sway = sin(timeSec * 1.3f + idx) * 2.2f)
         }
 
-        // Animated 3D Cars, Taxis & Ferry
+        // Animated 3D Cars, Taxis, Historic Tram & Bosphorus Ferries
         for (v in vehicles) {
             drawVehicle3D(vpMatrix, v)
         }
+
+        // Animated 3D Istanbul Street Cats
+        for (cat in cats) {
+            drawStreetCat(vpMatrix, cat, timeSec)
+        }
     }
 
-    private fun drawVenueBuilding(vpMatrix: FloatArray, venue: DistrictVenue) {
+    private fun drawGalataTower(vpMatrix: FloatArray, x: Float, z: Float, timeSec: Float) {
+        val stoneCol = floatArrayOf(0.76f, 0.72f, 0.64f, 1f)
+        val stoneDark = floatArrayOf(0.58f, 0.54f, 0.48f, 1f)
+        val slateRoof = floatArrayOf(0.28f, 0.34f, 0.38f, 1f)
+        // Base plinth
+        shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(x, 1.2f, z, sx = 6.2f, sy = 2.4f, sz = 6.2f), stoneDark, specular = 0.08f)
+        // Main tall cylindrical tower
+        shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(x, 9.8f, z, sx = 5.1f, sy = 15.2f, sz = 5.1f), stoneCol, specular = 0.1f)
+        // Observation balcony ring
+        shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(x, 17.6f, z, sx = 6.0f, sy = 0.7f, sz = 6.0f), stoneDark, specular = 0.15f)
+        // Upper lantern gallery with warm glow
+        shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(x, 19.2f, z, sx = 4.6f, sy = 2.6f, sz = 4.6f), floatArrayOf(0.95f, 0.85f, 0.58f, 1f), specular = 0.3f, emission = 0.32f)
+        // Conical copper/slate spire
+        shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(x, 24.4f, z, sx = 5.3f, sy = 7.8f, sz = 5.3f), slateRoof, specular = 0.35f)
+        // Golden finial tip
+        val glow = 0.4f + sin(timeSec * 2.1f) * 0.15f
+        shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(x, 28.6f, z, sx = 0.65f, sy = 0.65f, sz = 0.65f), goldMat, specular = 0.85f, emission = glow)
+    }
+
+    private fun drawStreetCat(vpMatrix: FloatArray, cat: StreetCatState, timeSec: Float) {
+        val fur = GlMath.parseHexToRgba(cat.coatHex)
+        val earCol = GlMath.shadeRgba(fur, 0.85f)
+        val rotDeg = (cat.facing * 180f / PI.toFloat())
+        val isPurring = System.currentTimeMillis() < cat.purringUntilMs
+        val bob = if (isPurring) abs(sin(timeSec * 12f)) * 0.05f else abs(sin(timeSec * 4.5f + cat.homeX)) * 0.02f
+        val c = cos(cat.facing)
+        val s = sin(cat.facing)
+
+        // Body
+        shader.drawMesh(meshes.capsule, vpMatrix, shader.buildModelMatrix(cat.posX, 0.22f + bob, cat.posZ, rotYDeg = rotDeg, rotXDeg = 90f, sx = 0.24f, sy = 0.42f, sz = 0.20f), fur, specular = 0.1f)
+        // Head
+        val hx = cat.posX + s * 0.26f
+        val hz = cat.posZ + c * 0.26f
+        shader.drawMesh(meshes.sphere, vpMatrix, shader.buildModelMatrix(hx, 0.34f + bob, hz, sx = 0.22f, sy = 0.20f, sz = 0.22f), fur, specular = 0.1f)
+        // Ears
+        val rx = c * 0.08f
+        val rz = -s * 0.08f
+        shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(hx + rx, 0.45f + bob, hz + rz, sx = 0.07f, sy = 0.10f, sz = 0.07f), earCol)
+        shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(hx - rx, 0.45f + bob, hz - rz, sx = 0.07f, sy = 0.10f, sz = 0.07f), earCol)
+        // Animated upright tail
+        val tx = cat.posX - s * 0.24f
+        val tz = cat.posZ - c * 0.24f
+        val wag = sin(timeSec * if (isPurring) 10f else 3.2f) * 24f
+        shader.drawMesh(meshes.capsule, vpMatrix, shader.buildModelMatrix(tx, 0.36f + bob, tz, rotYDeg = rotDeg, rotZDeg = wag, sx = 0.055f, sy = 0.28f, sz = 0.055f), fur)
+    }
+
+    private fun drawVenueBuilding(vpMatrix: FloatArray, venue: DistrictVenue, timeSec: Float) {
         val wall = GlMath.parseHexToRgba(venue.wallHex)
         val roof = GlMath.parseHexToRgba(venue.roofHex)
         if (venue == DistrictVenue.PIER) {
@@ -176,6 +257,29 @@ class FurnitureAndCity3DRenderer(
             return
         }
 
+        if (venue == DistrictVenue.TEA_GARDEN) {
+            // Raised timber seaside deck
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(venue.x, 0.08f, venue.z, sx = venue.width, sy = 0.16f, sz = venue.depth),
+                woodLight, specular = 0.08f
+            )
+            // Brass tea samovar kiosk in center
+            shader.drawMesh(
+                meshes.cylinder, vpMatrix,
+                shader.buildModelMatrix(venue.x, 0.85f, venue.z - 1.4f, sx = 1.2f, sy = 1.4f, sz = 1.2f),
+                goldMat, specular = 0.75f, emission = 0.15f + sin(timeSec * 2.5f) * 0.06f
+            )
+            // Classic Istanbul umbrellas & round tea tables
+            for (tx in floatArrayOf(-2.4f, 0f, 2.4f)) {
+                val tz = if (tx == 0f) 1.1f else 0.7f
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(venue.x + tx, 0.48f, venue.z + tz, sx = 0.95f, sy = 0.75f, sz = 0.95f), whiteMat)
+                shader.drawMesh(meshes.cylinder, vpMatrix, shader.buildModelMatrix(venue.x + tx, 1.35f, venue.z + tz, sx = 0.09f, sy = 1.9f, sz = 0.09f), woodDark)
+                shader.drawMesh(meshes.cone, vpMatrix, shader.buildModelMatrix(venue.x + tx, 2.45f, venue.z + tz, sx = 2.2f, sy = 0.75f, sz = 2.2f), if (tx < 0f) roof else floatArrayOf(0.75f, 0.25f, 0.22f, 1f))
+            }
+            return
+        }
+
         if (venue == DistrictVenue.PARK) {
             // Gazebo pavilion
             shader.drawMesh(
@@ -199,34 +303,58 @@ class FurnitureAndCity3DRenderer(
             return
         }
 
-        // Main commercial building volume
+        // Main commercial / publishing house building volume
         shader.drawMesh(
             meshes.cube, vpMatrix,
             shader.buildModelMatrix(venue.x, venue.height * 0.5f, venue.z, sx = venue.width, sy = venue.height, sz = venue.depth),
             wall, specular = 0.15f
         )
-        // Roof parapet
+        // Cornice & roof parapet
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(venue.x, venue.height + 0.25f, venue.z, sx = venue.width + 0.4f, sy = 0.5f, sz = venue.depth + 0.4f),
+            shader.buildModelMatrix(venue.x, venue.height + 0.28f, venue.z, sx = venue.width + 0.55f, sy = 0.56f, sz = venue.depth + 0.55f),
+            roof, specular = 0.24f
+        )
+        // Publishing house rooftop brass emblem sign bar
+        if (venue.isPublisher) {
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(venue.x, venue.height + 0.95f, venue.z + venue.depth * 0.42f, sx = venue.width * 0.72f, sy = 0.75f, sz = 0.24f),
+                roof, specular = 0.4f, emission = 0.12f
+            )
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(venue.x, venue.height + 0.95f, venue.z + venue.depth * 0.44f, sx = venue.width * 0.62f, sy = 0.22f, sz = 0.26f),
+                goldMat, specular = 0.85f, emission = 0.28f
+            )
+        }
+        // Entrance door & awning canopy on front face (+Z)
+        val frontZ = venue.z + venue.depth * 0.5f + 0.05f
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(venue.x, 1.15f, frontZ, sx = 1.6f, sy = 2.3f, sz = 0.12f),
+            woodDark, specular = 0.28f
+        )
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(venue.x, 2.55f, frontZ + 0.55f, rotXDeg = 14f, sx = if (venue.isPublisher) 4.2f else 3.2f, sy = 0.16f, sz = 1.35f),
             roof, specular = 0.22f
         )
-        // Entrance door & lit window grid on front face (+Z)
-        val frontZ = venue.z + venue.depth * 0.5f + 0.04f
-        shader.drawMesh(
-            meshes.cube, vpMatrix,
-            shader.buildModelMatrix(venue.x, 1.1f, frontZ, sx = 1.4f, sy = 2.2f, sz = 0.1f),
-            woodDark, specular = 0.25f
-        )
-        val floors = (venue.height / 2.6f).toInt().coerceIn(1, 3)
+        // Multi-story lit windows
+        val floors = (venue.height / 2.5f).toInt().coerceIn(1, 4)
         for (fl in 0 until floors) {
-            val wy = 1.5f + fl * 2.5f
-            for (wx in floatArrayOf(-2.2f, 2.2f)) {
-                shader.drawMesh(
-                    meshes.cube, vpMatrix,
-                    shader.buildModelMatrix(venue.x + wx, wy, frontZ, sx = 1.4f, sy = 1.2f, sz = 0.08f),
-                    floatArrayOf(0.84f, 0.92f, 0.96f, 1f), specular = 0.75f, emission = 0.22f
-                )
+            val wy = 1.6f + fl * 2.4f
+            if (wy < venue.height - 0.8f) {
+                for (wx in floatArrayOf(-2.4f, 0f, 2.4f)) {
+                    if (fl == 0 && wx == 0f) continue
+                    shader.drawMesh(
+                        meshes.cube, vpMatrix,
+                        shader.buildModelMatrix(venue.x + wx, wy, frontZ, sx = 1.35f, sy = 1.15f, sz = 0.08f),
+                        if (venue.isPublisher) floatArrayOf(0.98f, 0.90f, 0.72f, 1f) else floatArrayOf(0.84f, 0.92f, 0.96f, 1f),
+                        specular = 0.75f,
+                        emission = if (venue.isPublisher) 0.30f else 0.20f
+                    )
+                }
             }
         }
     }
@@ -295,6 +423,31 @@ class FurnitureAndCity3DRenderer(
             shader.buildModelMatrix(v.x, yBase + 0.48f, v.z, rotYDeg = rotY, sx = width * 0.84f, sy = 0.48f, sz = length * 0.58f),
             floatArrayOf(0.82f, 0.90f, 0.96f, 1f), specular = 0.85f
         )
+        if (isFerry) {
+            // Iconic Bosphorus Ferry upper deck & yellow funnel
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(v.x, yBase + 0.92f, v.z, rotYDeg = rotY, sx = width * 0.72f, sy = 0.36f, sz = length * 0.46f),
+                whiteMat, specular = 0.45f
+            )
+            shader.drawMesh(
+                meshes.cylinder, vpMatrix,
+                shader.buildModelMatrix(v.x, yBase + 1.45f, v.z, sx = 0.65f, sy = 0.9f, sz = 0.65f),
+                roadLineCol, specular = 0.3f
+            )
+        } else if (isTram) {
+            // Nostalgic red Kadıköy–Moda tram pantograph & cream stripe
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(v.x, yBase + 0.22f, v.z, rotYDeg = rotY, sx = width + 0.04f, sy = 0.14f, sz = length + 0.04f),
+                whiteMat, specular = 0.3f
+            )
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(v.x, yBase + 1.05f, v.z, rotYDeg = rotY, sx = 0.14f, sy = 0.55f, sz = 0.65f),
+                metalCol, specular = 0.8f
+            )
+        }
         if (!isFerry) {
             for (wx in floatArrayOf(-0.68f, 0.68f)) {
                 for (wz in floatArrayOf(-0.85f, 0.85f)) {

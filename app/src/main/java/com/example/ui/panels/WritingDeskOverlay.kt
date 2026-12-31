@@ -109,7 +109,9 @@ fun WritingDeskOverlay(
     onTypingPulse: () -> Unit,
     onSaveText: (title: String, chapterText: String, wordCount: Int, quality: Int) -> Unit,
     onStandUp: () -> Unit,
-    onOpenPublishing: () -> Unit = {}
+    onOpenPublishing: () -> Unit = {},
+    moodBonusPct: Int = 0,
+    moodBonusLabel: String = ""
 ) {
     BackHandler { onStandUp() }
 
@@ -122,8 +124,8 @@ fun WritingDeskOverlay(
     var currentPromptIndex by remember { mutableIntStateOf(0) }
     var isFlowState by remember { mutableStateOf(false) }
 
-    val report = remember(text, venue.qualityBonus, backgroundBonus) {
-        analyzeManuscriptText(text, venue.qualityBonus, backgroundBonus)
+    val report = remember(text, venue.qualityBonus, backgroundBonus, moodBonusPct) {
+        analyzeManuscriptText(text, venue.qualityBonus + moodBonusPct, backgroundBonus)
     }
 
     val readingTimeMin = (report.wordCount / 160).coerceAtLeast(if (report.wordCount > 0) 1 else 0)
@@ -145,41 +147,45 @@ fun WritingDeskOverlay(
             .imePadding()
     ) {
         // Top Floating Bar (Venue, Focus Mode Toggle, Publishing & Stand Up)
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = InkNavy.copy(alpha = 0.92f),
-                border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.4f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = InkNavy.copy(alpha = 0.92f),
+                    border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.4f))
                 ) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = BrassGold, modifier = Modifier.size(16.dp))
-                    Text(
-                        text = "${venue.title} · +%${venue.qualityBonus} İlham",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ParchmentLight
-                    )
-                    if (isFlowState) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(ModaSage)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = BrassGold, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = "${venue.title} · +%${venue.qualityBonus} İlham",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ParchmentLight
                         )
-                        Text("Akış Hali", fontSize = 10.sp, color = ModaSage, fontWeight = FontWeight.Bold)
+                        if (isFlowState) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(ModaSage)
+                            )
+                            Text("Akış Hali", fontSize = 10.sp, color = ModaSage, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
-            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 // Focus Mode Toggle
@@ -222,6 +228,30 @@ fun WritingDeskOverlay(
                             .testTag("stand_up_button")
                     ) {
                         Icon(Icons.Rounded.Close, contentDescription = "Masadan Kalk", tint = InkNavy, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+            }
+
+            if (moodBonusLabel.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (moodBonusPct >= 0) ModaSage.copy(alpha = 0.92f) else Terracotta.copy(alpha = 0.92f),
+                    border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.45f)),
+                    modifier = Modifier.testTag("writing_mood_bonus_badge")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = ParchmentLight, modifier = Modifier.size(13.dp))
+                        Text(
+                            text = moodBonusLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ParchmentLight,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }

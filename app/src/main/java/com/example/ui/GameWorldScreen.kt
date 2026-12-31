@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.RotateLeft
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.ZoomIn
@@ -56,14 +59,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.DistrictVenue
 import com.example.data.model.PlayerProfile
 import com.example.data.model.computeSimMood
+import com.example.data.model.computeWritingMoodBonus
 import com.example.ui.gl.SimsGLSurfaceView
 import com.example.ui.gl.WorldRenderSnapshot
 import com.example.ui.hud.SimsBottomControlBar
 import com.example.ui.hud.SimsDrawerPanel
 import com.example.ui.panels.BuildBuyDock
+import com.example.ui.panels.IstanbulDistrictMapSheet
 import com.example.ui.panels.OfflineWelcomeDialog
+import com.example.ui.panels.PublisherMeetingSheet
 import com.example.ui.panels.PublishingSheet
 import com.example.ui.panels.ShowcaseSheet
 import com.example.ui.panels.SimsPieActionCard
@@ -110,6 +117,7 @@ fun GameWorldScreen(
     val homeFurniture by viewModel.homeFurniture.collectAsStateWithLifecycle()
     val homeWalls by viewModel.homeWalls.collectAsStateWithLifecycle()
     val simNpcs by viewModel.liveNpcs.collectAsStateWithLifecycle()
+    val liveCats by viewModel.liveCats.collectAsStateWithLifecycle()
     val inventory by viewModel.inventoryItems.collectAsStateWithLifecycle()
 
     val activeDrawer by viewModel.activeDrawer.collectAsStateWithLifecycle()
@@ -130,10 +138,14 @@ fun GameWorldScreen(
     val showcaseBooks by viewModel.showcaseBooks.collectAsStateWithLifecycle()
     val activeDeskVenue by viewModel.activeDeskVenue.collectAsStateWithLifecycle()
     val activeManuscript by viewModel.activeManuscript.collectAsStateWithLifecycle()
+    val publisherMeeting by viewModel.publisherMeeting.collectAsStateWithLifecycle()
     val offlineSummary by viewModel.offlineSummary.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
 
     val simMood = remember(profile, activeActionLabel) { computeSimMood(profile, activeActionLabel) }
+    val (moodBonusPct, moodBonusLabel) = remember(simMood, simMinuteOfDay) {
+        computeWritingMoodBonus(simMood, simMinuteOfDay)
+    }
     val selectedFurniture = remember(homeFurniture, selectedFurnitureId) {
         homeFurniture.firstOrNull { it.id == selectedFurnitureId }
     }
@@ -150,6 +162,7 @@ fun GameWorldScreen(
         isSleeping = isSleeping,
         simMood = simMood,
         simNpcs = simNpcs,
+        cats = liveCats,
         walls = homeWalls,
         furniture = homeFurniture,
         vehicles = viewModel.vehicles,
@@ -184,8 +197,15 @@ fun GameWorldScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Top-Left: Sprint toggle (live) or Home info (build)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Top-Left: Sprint toggle, Istanbul Map, Writing Desk (live) or Home info (build)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 6.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     if (!isBuildMode) {
                         Surface(
                             onClick = viewModel::toggleSprint,
@@ -203,6 +223,25 @@ fun GameWorldScreen(
                                 Icon(Icons.AutoMirrored.Rounded.DirectionsRun, contentDescription = "Koş", tint = ParchmentLight, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(if (isSprinting) "Koşuyor" else "Yürü / Koş", style = MaterialTheme.typography.labelMedium, color = ParchmentLight)
+                            }
+                        }
+
+                        Surface(
+                            onClick = { viewModel.openPanel(ActivePanel.WORLD_MAP) },
+                            shape = RoundedCornerShape(50),
+                            color = InkNavy.copy(alpha = 0.90f),
+                            border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.75f)),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("top_bar_istanbul_map_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Map, contentDescription = "İstanbul Haritası", tint = BrassGold, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("İstanbul", style = MaterialTheme.typography.labelMedium, color = ParchmentLight, fontWeight = FontWeight.Bold)
                             }
                         }
 
@@ -382,6 +421,7 @@ fun GameWorldScreen(
                     onStoreFurniture = viewModel::storeFurnitureToInventory,
                     onSimInteraction = viewModel::interactWithNpc,
                     onVenueInteract = viewModel::walkToVenueAndUse,
+                    onPetCat = viewModel::petCat,
                     modifier = Modifier
                         .align(Alignment.Center)
                         .padding(horizontal = 20.dp)
@@ -426,7 +466,9 @@ fun GameWorldScreen(
                         onTypingPulse = { },
                         onSaveText = viewModel::saveManuscriptText,
                         onStandUp = viewModel::standUpFromDesk,
-                        onOpenPublishing = { viewModel.openPanel(ActivePanel.PUBLISHING) }
+                        onOpenPublishing = { viewModel.openPanel(ActivePanel.PUBLISHING) },
+                        moodBonusPct = moodBonusPct,
+                        moodBonusLabel = moodBonusLabel
                     )
                 }
             }
@@ -460,6 +502,36 @@ fun GameWorldScreen(
             }
             ActivePanel.SHOWCASE -> {
                 ShowcaseSheet(books = showcaseBooks, onClose = viewModel::closePanel)
+            }
+            ActivePanel.WORLD_MAP -> {
+                IstanbulDistrictMapSheet(
+                    venues = DistrictVenue.entries,
+                    money = profile.money,
+                    onClose = viewModel::closePanel,
+                    onWalkTo = { venue ->
+                        viewModel.closePanel()
+                        viewModel.walkToVenueAndUse(venue)
+                    },
+                    onFastTravel = { venue ->
+                        viewModel.closePanel()
+                        viewModel.travelToVenue(venue)
+                    }
+                )
+            }
+            ActivePanel.PUBLISHER_MEETING -> {
+                publisherMeeting?.let { meeting ->
+                    PublisherMeetingSheet(
+                        meeting = meeting,
+                        manuscripts = manuscripts,
+                        onClose = viewModel::closePanel,
+                        onSelectManuscript = viewModel::selectMeetingManuscript,
+                        onPitchVision = viewModel::negotiatePitchVision,
+                        onNegotiateRoyalty = viewModel::negotiateRoyalty,
+                        onNegotiateAdvance = viewModel::negotiateAdvance,
+                        onFinalizeDeal = viewModel::finalizePublisherDeal,
+                        onOpenWritingDesk = { viewModel.openWritingDesk(activeDeskVenue, null) }
+                    )
+                }
             }
             ActivePanel.JEWELER -> Unit
             ActivePanel.NONE -> Unit

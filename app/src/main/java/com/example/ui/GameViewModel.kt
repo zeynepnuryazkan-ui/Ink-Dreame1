@@ -39,9 +39,12 @@ import com.example.data.model.SimRole
 import com.example.data.model.SimSpeed
 import com.example.data.model.SimTrait
 import com.example.data.model.SocialEvent
+import com.example.data.model.StreetCatState
+import com.example.data.model.TURKISH_PUBLISHERS
 import com.example.data.model.TimeMood
 import com.example.data.model.VehicleKind
 import com.example.data.model.VehicleState
+import com.example.data.model.PublisherMeetingState
 import com.example.data.model.FRONT_DOOR_X
 import com.example.data.model.FRONT_PORCH_X
 import com.example.data.model.FRONT_PORCH_Z
@@ -51,6 +54,8 @@ import com.example.data.model.WallKind
 import com.example.data.model.WallOrientation
 import com.example.data.model.WallVisibilityMode
 import com.example.data.model.WorldTapTarget
+import com.example.data.model.computeSimMood
+import com.example.data.model.computeWritingMoodBonus
 import com.example.data.model.doesLineCrossBox
 import com.example.data.model.homeGridToWorld
 import com.example.data.model.isInsideHouse
@@ -81,7 +86,7 @@ sealed interface ProfileUiState {
 }
 
 enum class ActivePanel {
-    NONE, WRITING_DESK, PUBLISHING, SOCIAL, SHOWCASE, JEWELER
+    NONE, WRITING_DESK, PUBLISHING, SOCIAL, SHOWCASE, JEWELER, WORLD_MAP, PUBLISHER_MEETING
 }
 
 enum class HudDrawerTab(val label: String) {
@@ -236,6 +241,21 @@ class GameViewModel(
     private val _liveNpcs = MutableStateFlow<List<SimNpcState>>(emptyList())
     val liveNpcs = _liveNpcs.asStateFlow()
 
+    // Roaming 3D Istanbul Street Cats
+    private val _liveCats = MutableStateFlow(
+        listOf(
+            StreetCatState("cat_tarçın", "Tarçın", "#D88A42", -15.0f, -11.2f),
+            StreetCatState("cat_pamuk", "Pamuk", "#F3EFE8", -17.5f, 12.2f),
+            StreetCatState("cat_duman", "Duman", "#6C727A", -2.2f, 6.8f),
+            StreetCatState("cat_zeytin", "Zeytin", "#26282C", 1.8f, 18.2f)
+        )
+    )
+    val liveCats = _liveCats.asStateFlow()
+
+    // Publisher Boardroom Meeting & Royalty Negotiation State
+    private val _publisherMeeting = MutableStateFlow<PublisherMeetingState?>(null)
+    val publisherMeeting = _publisherMeeting.asStateFlow()
+
     // Sims 4 Bottom HUD Drawer & Build Mode States
     private val _activeDrawer = MutableStateFlow(HudDrawerTab.NONE)
     val activeDrawer = _activeDrawer.asStateFlow()
@@ -283,14 +303,17 @@ class GameViewModel(
     private val _toast = MutableStateFlow<GameToast?>(null)
     val toast = _toast.asStateFlow()
 
+    // Continuous Istanbul Traffic: Taxis, Cars, Nostalgic Kadıköy–Moda Tram & 2 Bosphorus Ferries
     val vehicles = listOf(
-        VehicleState(1, VehicleKind.TAXI, -24f, 11.4f, -45f, 45f, 1f, 8.2f, "#F2BE22"),
-        VehicleState(2, VehicleKind.CAR, 8f, 11.4f, -45f, 45f, 1f, 9.6f, "#F4F5F7"),
-        VehicleState(3, VehicleKind.CAR, 28f, 9.8f, -45f, 45f, -1f, 8.8f, "#C83E3B"),
-        VehicleState(4, VehicleKind.TAXI, -12f, 9.8f, -45f, 45f, -1f, 9.2f, "#F2BE22"),
-        VehicleState(5, VehicleKind.CAR, -10.0f, -14f, -24f, 20f, 1f, 7.6f, "#2F6E7E", axisZ = true),
-        VehicleState(6, VehicleKind.CAR, 11.0f, 12f, -24f, 20f, -1f, 8.4f, "#EAECEF", axisZ = true),
-        VehicleState(7, VehicleKind.FERRY, -16f, 34f, -52f, 52f, 1f, 3.2f, "#FAF6EE")
+        VehicleState(1, VehicleKind.TAXI, -36f, 10.0f, -62f, 62f, 1f, 8.2f, "#F2BE22"),
+        VehicleState(2, VehicleKind.CAR, 8f, 10.0f, -62f, 62f, 1f, 9.6f, "#F4F5F7"),
+        VehicleState(3, VehicleKind.CAR, 32f, -24.5f, -62f, 62f, -1f, 8.8f, "#C83E3B"),
+        VehicleState(4, VehicleKind.TAXI, -12f, -10.8f, -62f, 62f, -1f, 9.2f, "#F2BE22"),
+        VehicleState(5, VehicleKind.CAR, -10.5f, -14f, -40f, 16f, 1f, 7.6f, "#2F6E7E", axisZ = true),
+        VehicleState(6, VehicleKind.CAR, 10.5f, 12f, -40f, 16f, -1f, 8.4f, "#EAECEF", axisZ = true),
+        VehicleState(7, VehicleKind.TRAM, -18f, 11.7f, -60f, 60f, 1f, 5.4f, "#B8292F"),
+        VehicleState(8, VehicleKind.FERRY, -22f, 31f, -68f, 68f, 1f, 3.6f, "#FAF6EE"),
+        VehicleState(9, VehicleKind.FERRY, 28f, 41f, -68f, 68f, -1f, 4.1f, "#EBF2F5")
     )
 
     private var joystickX = 0f
@@ -300,6 +323,7 @@ class GameViewModel(
     private var pendingFurnitureUse: PlacedFurniture? = null
     private var pendingSimInteract: Pair<SimNpcState, SimInteraction>? = null
     private var pendingVenueInteract: DistrictVenue? = null
+    private var playerStuckTimer = 0f
     private var lastPositionSynced = false
     private var lastNeedsDecayMs = System.currentTimeMillis()
     private var lastWorkTickMs = System.currentTimeMillis()
@@ -393,32 +417,52 @@ class GameViewModel(
                         }
                     }
                     stepAutonomousNpcs(simDt)
+                    stepStreetCats(simDt)
                 }
 
-                // Player Locomotion (Joystick or 3D Ray-Picked Walk Target)
+                // Player Locomotion (Joystick is camera-relative; Auto-Walk target is WORLD-SPACE!)
                 if (!_isSeated.value && !_isSleeping.value && !_isBuildMode.value) {
-                    var mx = joystickX
-                    var mz = joystickY
+                    val joyMag = hypot(joystickX, joystickY)
                     val target = walkTarget
-                    if (hypot(mx, mz) < 0.08f && target != null) {
-                        val dx = target.first - _playerX.value
-                        val dz = target.second - _playerZ.value
+                    var worldMx = 0f
+                    var worldMz = 0f
+                    var usingAutoWalk = false
+
+                    if (joyMag >= 0.08f) {
+                        // Joystick input rotated relative to camera yaw so "Up" always walks away from camera
+                        val sinY = kotlin.math.sin(_cameraYaw.value)
+                        val cosY = kotlin.math.cos(_cameraYaw.value)
+                        worldMx = joystickX * cosY + joystickY * sinY
+                        worldMz = -joystickX * sinY + joystickY * cosY
+                        walkTarget = null
+                        pendingSubWaypoint = null
+                        pendingFurnitureUse = null
+                        pendingSimInteract = null
+                        pendingVenueInteract = null
+                        playerStuckTimer = 0f
+                    } else if (target != null) {
+                        usingAutoWalk = true
+                        val (steerX, steerZ) = getSteerTarget(
+                            simX = _playerX.value,
+                            simZ = _playerZ.value,
+                            goalX = target.first,
+                            goalZ = target.second,
+                            isHousehold = true
+                        )
+                        val dx = steerX - _playerX.value
+                        val dz = steerZ - _playerZ.value
+                        val goalDist = hypot(target.first - _playerX.value, target.second - _playerZ.value)
                         val dist = hypot(dx, dz)
-                        if (dist > 0.48f) {
-                            mx = dx / dist
-                            mz = dz / dist
+                        if (goalDist > 0.65f && dist > 0.05f) {
+                            // World-space direction — DO NOT rotate by cameraYaw!
+                            worldMx = dx / dist
+                            worldMz = dz / dist
                         } else {
+                            playerStuckTimer = 0f
                             if (pendingSubWaypoint != null) {
                                 val nextWp = pendingSubWaypoint!!
                                 pendingSubWaypoint = null
-                                val nowInside = isInsideHouse(_playerX.value, _playerZ.value)
-                                val nextInside = isInsideHouse(nextWp.first, nextWp.second)
-                                if (!nowInside && nextInside) {
-                                    walkTarget = FRONT_DOOR_X to 4.2f
-                                    pendingSubWaypoint = nextWp
-                                } else {
-                                    walkTarget = nextWp
-                                }
+                                walkTarget = nextWp
                             } else {
                                 walkTarget = null
                                 pendingFurnitureUse?.let { item ->
@@ -435,35 +479,37 @@ class GameViewModel(
                                 }
                             }
                         }
-                    } else if (hypot(mx, mz) >= 0.08f) {
-                        walkTarget = null
-                        pendingSubWaypoint = null
-                        pendingFurnitureUse = null
-                        pendingSimInteract = null
-                        pendingVenueInteract = null
                     }
 
-                    val mag = hypot(mx, mz)
+                    val mag = hypot(worldMx, worldMz)
                     if (mag > 0.08f) {
-                        // Rotate joystick input relative to camera yaw so "Up" always walks away from camera!
-                        val sinY = kotlin.math.sin(_cameraYaw.value)
-                        val cosY = kotlin.math.cos(_cameraYaw.value)
-                        val worldMx = mx * cosY + mz * sinY
-                        val worldMz = -mx * sinY + mz * cosY
-
-                        val moveSpeed = (if (_isSprinting.value) 6.8f else 3.8f) * speedMul.coerceAtLeast(1f)
-                        val rawNextX = (_playerX.value + worldMx * moveSpeed * rawDt).coerceIn(-34f, 34f)
-                        val rawNextZ = (_playerZ.value + worldMz * moveSpeed * rawDt).coerceIn(-22f, 24f)
+                        val moveSpeed = (if (_isSprinting.value) 7.4f else 4.2f) * speedMul.coerceAtLeast(1f)
+                        val rawNextX = (_playerX.value + worldMx * moveSpeed * rawDt).coerceIn(-56f, 56f)
+                        val rawNextZ = (_playerZ.value + worldMz * moveSpeed * rawDt).coerceIn(-40f, 24f)
                         val (resolvedX, resolvedZ) = resolveWallCollision(
                             oldX = _playerX.value,
                             oldZ = _playerZ.value,
                             targetX = rawNextX,
                             targetZ = rawNextZ,
                             walls = homeWalls.value,
-                            radius = 0.32f
+                            radius = 0.28f
                         )
-                        _playerX.value = resolvedX
-                        _playerZ.value = resolvedZ
+                        val moved = hypot(resolvedX - _playerX.value, resolvedZ - _playerZ.value)
+                        if (usingAutoWalk && moved < 0.015f) {
+                            playerStuckTimer += rawDt
+                            if (playerStuckTimer > 0.45f) {
+                                // Escape nudge perpendicular to blocked direction so player never stalls on corners
+                                val nudgeX = _playerX.value - worldMz * 0.55f
+                                val nudgeZ = _playerZ.value + worldMx * 0.55f
+                                _playerX.value = nudgeX.coerceIn(-56f, 56f)
+                                _playerZ.value = nudgeZ.coerceIn(-40f, 24f)
+                                playerStuckTimer = 0f
+                            }
+                        } else {
+                            playerStuckTimer = 0f
+                            _playerX.value = resolvedX
+                            _playerZ.value = resolvedZ
+                        }
                         _playerFacing.value = atan2(worldMx, worldMz)
                         _walkPhase.value += rawDt * (if (_isSprinting.value) 13f else 8.5f)
                         _isMoving.value = true
@@ -552,6 +598,26 @@ class GameViewModel(
         _liveNpcs.value = updated
     }
 
+    private fun stepStreetCats(simDt: Float) {
+        val t = _worldTime.value
+        _liveCats.value = _liveCats.value.mapIndexed { idx, cat ->
+            val phase = t * 0.42f + idx * 1.9f
+            val targetX = cat.homeX + sin(phase) * 2.1f
+            val targetZ = cat.homeZ + kotlin.math.cos(phase * 0.8f) * 1.4f
+            val dx = targetX - cat.posX
+            val dz = targetZ - cat.posZ
+            val dist = hypot(dx, dz)
+            if (dist > 0.08f) {
+                val step = (0.75f * simDt).coerceAtMost(dist)
+                cat.copy(
+                    posX = cat.posX + (dx / dist) * step,
+                    posZ = cat.posZ + (dz / dist) * step,
+                    facing = atan2(dx, dz)
+                )
+            } else cat
+        }
+    }
+
     private fun getSteerTarget(
         simX: Float,
         simZ: Float,
@@ -561,75 +627,80 @@ class GameViewModel(
     ): Pair<Float, Float> {
         val houseBoxMinX = -7.6f
         val houseBoxMaxX = 7.6f
-        val houseBoxMinZ = -5.8f
-        val houseBoxMaxZ = 6.2f
+        val houseBoxMinZ = -5.9f
+        val houseBoxMaxZ = 6.0f
+
+        fun routeAroundOutside(x: Float, z: Float, gx: Float, gz: Float): Pair<Float, Float> {
+            val crosses = doesLineCrossBox(x, z, gx, gz, houseBoxMinX, houseBoxMaxX, houseBoxMinZ, houseBoxMaxZ)
+            if (!crosses) return gx to gz
+            // Safe street perimeter corners well clear of exterior walls
+            val nw = -10.2f to -9.6f
+            val ne = 10.2f to -9.6f
+            val sw = -10.2f to 9.2f
+            val se = 10.2f to 9.2f
+            val candidates = listOf(nw, ne, sw, se).filter { c ->
+                !doesLineCrossBox(x, z, c.first, c.second, houseBoxMinX, houseBoxMaxX, houseBoxMinZ, houseBoxMaxZ)
+            }
+            return candidates.minByOrNull { c ->
+                hypot(c.first - gx, c.second - gz) + hypot(c.first - x, c.second - z) * 0.4f
+            } ?: (FRONT_PORCH_X to FRONT_SIDEWALK_Z)
+        }
 
         if (!isHousehold) {
-            val crossesHouse = doesLineCrossBox(
-                simX, simZ, goalX, goalZ,
-                houseBoxMinX, houseBoxMaxX, houseBoxMinZ, houseBoxMaxZ
-            )
-            if (!crossesHouse) {
-                return goalX to goalZ
-            }
-
-            return when {
-                simZ <= -5.5f -> {
-                    if (simX <= 0f) -10.5f to 9.5f else 10.5f to 9.5f
-                }
-                simZ >= 5.5f -> {
-                    if (simX <= 0f) -10.5f to -10.8f else 10.5f to -10.8f
-                }
-                simX <= -7.0f -> {
-                    if ((simZ + goalZ) <= 0f) -10.5f to -10.8f else -10.5f to 9.5f
-                }
-                simX >= 7.0f -> {
-                    if ((simZ + goalZ) <= 0f) 10.5f to -10.8f else 10.5f to 9.5f
-                }
-                else -> {
-                    FRONT_PORCH_X to FRONT_SIDEWALK_Z
-                }
+            return if (isInsideHouse(simX, simZ)) {
+                FRONT_PORCH_X to FRONT_SIDEWALK_Z
+            } else {
+                routeAroundOutside(simX, simZ, goalX, goalZ)
             }
         } else {
             val simInside = isInsideHouse(simX, simZ)
             val goalInside = isInsideHouse(goalX, goalZ)
 
             if (simInside && !goalInside) {
+                // First exit any upper room (bedroom/bath) through its door into the living hall
+                if (simZ < -0.25f) {
+                    val doorX = if (simX < 0f) -2.475f else 2.475f
+                    if (hypot(simX - doorX, simZ - 0.55f) > 0.45f) return doorX to 0.55f
+                }
                 return when {
-                    simZ < 4.4f -> FRONT_DOOR_X to 4.4f
-                    simZ in 4.4f..5.5f -> FRONT_PORCH_X to FRONT_PORCH_Z
-                    simZ in 5.5f..7.8f -> FRONT_PORCH_X to FRONT_SIDEWALK_Z
-                    else -> goalX to goalZ
+                    simZ < 4.1f -> FRONT_DOOR_X to 4.1f
+                    simZ in 4.1f..5.6f -> FRONT_PORCH_X to FRONT_PORCH_Z
+                    else -> FRONT_PORCH_X to FRONT_SIDEWALK_Z
                 }
             } else if (!simInside && goalInside) {
-                val nearFrontPorch = kotlin.math.abs(simX - FRONT_PORCH_X) < 1.8f && simZ in 5.0f..9.5f
+                val nearFront = kotlin.math.abs(simX - FRONT_PORCH_X) < 1.9f && simZ in 4.8f..9.2f
                 return when {
-                    !nearFrontPorch -> {
-                        if (doesLineCrossBox(simX, simZ, FRONT_PORCH_X, FRONT_SIDEWALK_Z, houseBoxMinX, houseBoxMaxX, houseBoxMinZ, houseBoxMaxZ)) {
-                            if (simX <= 0f) -10.5f to 9.5f else 10.5f to 9.5f
-                        } else {
-                            FRONT_PORCH_X to FRONT_SIDEWALK_Z
-                        }
-                    }
-                    simZ > 6.0f -> FRONT_PORCH_X to FRONT_PORCH_Z
-                    simZ in 4.6f..6.0f -> FRONT_DOOR_X to 4.3f
+                    !nearFront -> routeAroundOutside(simX, simZ, FRONT_PORCH_X, FRONT_SIDEWALK_Z)
+                    simZ > 6.1f -> FRONT_PORCH_X to FRONT_PORCH_Z
+                    simZ in 4.7f..6.1f -> FRONT_DOOR_X to 4.0f
                     else -> goalX to goalZ
                 }
             } else if (simInside && goalInside) {
-                val isBedroomSim = simZ < 0f && simX < 0f
-                val isBedroomGoal = goalZ < 0f && goalX < 0f
-                if (isBedroomSim != isBedroomGoal) {
-                    val distToDoor = hypot(simX - (-2.475f), simZ - 0.0f)
-                    if (distToDoor > 0.5f) {
-                        return -2.475f to 0.0f
+                val simRoom = when {
+                    simZ < 0f && simX < 0f -> 1 // Bedroom
+                    simZ < 0f && simX >= 0f -> 2 // Bathroom
+                    else -> 0 // Living / Kitchen
+                }
+                val goalRoom = when {
+                    goalZ < 0f && goalX < 0f -> 1
+                    goalZ < 0f && goalX >= 0f -> 2
+                    else -> 0
+                }
+                if (simRoom != goalRoom) {
+                    val activeDoorX = when {
+                        simRoom == 1 -> -2.475f
+                        simRoom == 2 -> 2.475f
+                        goalRoom == 1 -> -2.475f
+                        else -> 2.475f
+                    }
+                    val targetDoorZ = if (simRoom != 0) 0.55f else -0.55f
+                    if (hypot(simX - activeDoorX, simZ - targetDoorZ) > 0.5f) {
+                        return activeDoorX to targetDoorZ
                     }
                 }
                 return goalX to goalZ
             } else {
-                if (doesLineCrossBox(simX, simZ, goalX, goalZ, houseBoxMinX, houseBoxMaxX, houseBoxMinZ, houseBoxMaxZ)) {
-                    return if (simX <= 0f) -10.5f to 9.5f else 10.5f to 9.5f
-                }
-                return goalX to goalZ
+                return routeAroundOutside(simX, simZ, goalX, goalZ)
             }
         }
     }
@@ -816,6 +887,9 @@ class GameViewModel(
             is RayPickResult.PickedSim -> {
                 _worldTapTarget.value = WorldTapTarget.NpcSim(result.sim)
             }
+            is RayPickResult.PickedCat -> {
+                _worldTapTarget.value = WorldTapTarget.StreetCat(result.cat)
+            }
             is RayPickResult.PickedFurniture -> {
                 _worldTapTarget.value = WorldTapTarget.HomeFurniture(result.item)
             }
@@ -827,7 +901,7 @@ class GameViewModel(
                 pendingFurnitureUse = null
                 pendingSimInteract = null
                 pendingVenueInteract = null
-                setPlayerWalkDestination(result.x.coerceIn(-33f, 33f), result.z.coerceIn(-21f, 23f))
+                setPlayerWalkDestination(result.x.coerceIn(-55f, 55f), result.z.coerceIn(-39f, 23f))
             }
             else -> Unit
         }
@@ -1264,16 +1338,57 @@ class GameViewModel(
         }
     }
 
+    fun petCat(cat: StreetCatState) {
+        _worldTapTarget.value = null
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val purrUntil = System.currentTimeMillis() + 5000L
+        _liveCats.value = _liveCats.value.map {
+            if (it.id == cat.id) it.copy(purringUntilMs = purrUntil) else it
+        }
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "funNeed" to (profile.funNeed + 14).coerceAtMost(100),
+                    "inspiration" to (profile.inspiration + 10).coerceAtMost(100),
+                    "socialNeed" to (profile.socialNeed + 8).coerceAtMost(100)
+                )
+            )
+            showToast("${cat.name} mırlayarak kucağına sürtündü! +14 Eğlence, +10 İlham", "#C99A4E")
+        }
+    }
+
     fun walkToVenueAndUse(venue: DistrictVenue) {
         _worldTapTarget.value = null
+        if (_activePanel.value == ActivePanel.WORLD_MAP) {
+            _activePanel.value = ActivePanel.NONE
+        }
         pendingVenueInteract = venue
-        val doorZ = if (venue == DistrictVenue.PIER) venue.z - 2f else venue.z + venue.depth * 0.5f + 1.2f
+        val doorZ = if (venue == DistrictVenue.PIER) venue.z - 2f else venue.z + venue.depth * 0.5f + 1.4f
         setPlayerWalkDestination(venue.x, doorZ)
-        _activeActionLabel.value = "${venue.title} yönüne yürünüyor"
+        _activeActionLabel.value = "${venue.title} (${venue.districtLabel}) yönüne yürünüyor"
+    }
+
+    fun travelToVenue(venue: DistrictVenue) {
+        _worldTapTarget.value = null
+        _activePanel.value = ActivePanel.NONE
+        val doorZ = if (venue == DistrictVenue.PIER) venue.z - 2f else venue.z + venue.depth * 0.5f + 1.4f
+        _playerX.value = venue.x
+        _playerZ.value = doorZ
+        walkTarget = null
+        pendingSubWaypoint = null
+        pendingVenueInteract = null
+        _activeActionLabel.value = null
+        showToast("${venue.districtLabel} · ${venue.title} önüne geldin!", "#2F6E7E")
+        executeVenueInteraction(venue)
     }
 
     private fun executeVenueInteraction(venue: DistrictVenue) {
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        if (venue.isPublisher) {
+            openPublisherMeeting(venue)
+            return
+        }
         when (venue) {
             DistrictVenue.CAFE -> {
                 if (profile.money >= 90L) {
@@ -1284,12 +1399,31 @@ class GameViewModel(
                                 "money" to (profile.money - 90L),
                                 "hunger" to (profile.hunger + 34).coerceAtMost(100),
                                 "energy" to (profile.energy + 24).coerceAtMost(100),
-                                "socialNeed" to (profile.socialNeed + 18).coerceAtMost(100)
+                                "socialNeed" to (profile.socialNeed + 18).coerceAtMost(100),
+                                "inspiration" to (profile.inspiration + 12).coerceAtMost(100)
                             )
                         )
                         showToast("Moda Kafe'de kahve & kruvasan! +34 Açlık, +24 Enerji", "#C99A4E")
                     }
                 } else showToast("Kafe siparişi için 90 ₺ gerekli.", "#A84A35")
+            }
+            DistrictVenue.TEA_GARDEN -> {
+                viewModelScope.launch {
+                    val cost = if (profile.money >= 40L) 40L else 0L
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf(
+                            "money" to (profile.money - cost),
+                            "inspiration" to (profile.inspiration + 24).coerceAtMost(100),
+                            "funNeed" to (profile.funNeed + 20).coerceAtMost(100),
+                            "socialNeed" to (profile.socialNeed + 18).coerceAtMost(100)
+                        )
+                    )
+                    showToast("Moda Çay Bahçesi'nde semaver çayı & deniz havası! +24 İlham", "#2F6E7E")
+                }
+            }
+            DistrictVenue.BOOKSTORE -> {
+                openWritingDesk(VenueId.LIBRARY, null)
             }
             DistrictVenue.OFFICE -> goToWork()
             DistrictVenue.PARK -> {
@@ -1309,10 +1443,150 @@ class GameViewModel(
             }
             DistrictVenue.PIER -> {
                 viewModelScope.launch {
-                    repository.updateProfileFields(currentUserId, mapOf("inspiration" to (profile.inspiration + 24).coerceAtMost(100), "funNeed" to (profile.funNeed + 18).coerceAtMost(100)))
-                    showToast("Marmara İskelesi'nde gün batımı! +24 İlham", "#2F6E7E")
+                    repository.updateProfileFields(currentUserId, mapOf("inspiration" to (profile.inspiration + 26).coerceAtMost(100), "funNeed" to (profile.funNeed + 20).coerceAtMost(100)))
+                    showToast("Marmara İskelesi'nde gün batımı & vapur sesi! +26 İlham", "#2F6E7E")
                 }
             }
+            else -> Unit
+        }
+    }
+
+    // --- Live In-Person Publisher Meeting & Royalty Negotiation ---
+
+    fun openPublisherMeeting(venue: DistrictVenue) {
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val house = TURKISH_PUBLISHERS.firstOrNull { it.name.equals(venue.publisherHouseName, ignoreCase = true) }
+            ?: TURKISH_PUBLISHERS.first()
+        val firstDraft = manuscripts.value.firstOrNull { it.stageEnum() == PublishingStage.DRAFT }
+            ?: manuscripts.value.firstOrNull()
+        val mood = computeSimMood(profile, _activeActionLabel.value)
+        val (bonusPct, bonusLabel) = computeWritingMoodBonus(mood, _simMinuteOfDay.value)
+        val basePersuasion = ((firstDraft?.quality ?: 40) + (profile.reputation / 3) + bonusPct).coerceIn(20, 95)
+
+        _publisherMeeting.value = PublisherMeetingState(
+            venue = venue,
+            house = house,
+            selectedManuscriptId = firstDraft?.id ?: "",
+            offeredRoyalty = house.royaltyRate,
+            offeredAdvance = house.advanceBase,
+            persuasionScore = basePersuasion,
+            roundsLeft = 3,
+            moodBonusPct = bonusPct,
+            moodBonusLabel = bonusLabel,
+            decision = "NEGOTIATING",
+            lastEditorReply = "Hoş geldiniz ${profile.penName}! Ben ${house.editorName}. Çaylarımızı söylerken dosyanızı ve koşullarımızı konuşalım."
+        )
+        _activePanel.value = ActivePanel.PUBLISHER_MEETING
+    }
+
+    fun selectMeetingManuscript(ms: Manuscript) {
+        val cur = _publisherMeeting.value ?: return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val basePersuasion = (ms.quality + (profile.reputation / 3) + cur.moodBonusPct).coerceIn(20, 95)
+        _publisherMeeting.value = cur.copy(
+            selectedManuscriptId = ms.id,
+            persuasionScore = basePersuasion,
+            lastEditorReply = "“${ms.title}” (${ms.wordCount} kelime · Kalite ${ms.quality}) dosyasını incelemeye aldık."
+        )
+    }
+
+    fun negotiatePitchVision() {
+        val cur = _publisherMeeting.value ?: return
+        if (cur.roundsLeft <= 0 || cur.decision != "NEGOTIATING") return
+        val boost = 14 + (cur.moodBonusPct.coerceAtLeast(0) / 3)
+        val nextScore = (cur.persuasionScore + boost).coerceAtMost(100)
+        _publisherMeeting.value = cur.copy(
+            persuasionScore = nextScore,
+            roundsLeft = cur.roundsLeft - 1,
+            lastEditorReply = "Anlatımınız yayın kurulumuzu gerçekten etkiledi! İkna gücünüz %$nextScore seviyesine çıktı."
+        )
+    }
+
+    fun negotiateRoyalty() {
+        val cur = _publisherMeeting.value ?: return
+        if (cur.roundsLeft <= 0 || cur.decision != "NEGOTIATING") return
+        val success = cur.persuasionScore >= 52
+        if (success) {
+            val bump = if (cur.persuasionScore >= 75) 3 else 2
+            _publisherMeeting.value = cur.copy(
+                offeredRoyalty = (cur.offeredRoyalty + bump).coerceAtMost(28),
+                persuasionScore = (cur.persuasionScore - 6).coerceAtLeast(15),
+                roundsLeft = cur.roundsLeft - 1,
+                lastEditorReply = "Peki, kaleminize güveniyoruz. Telif oranınızı +%$bump artırıp %${(cur.offeredRoyalty + bump).coerceAtMost(28)} yapalım!"
+            )
+        } else {
+            _publisherMeeting.value = cur.copy(
+                persuasionScore = (cur.persuasionScore - 8).coerceAtLeast(10),
+                roundsLeft = cur.roundsLeft - 1,
+                lastEditorReply = "Bu oran için önce edebi vizyonunuzla kurulumuzu biraz daha ikna etmelisiniz."
+            )
+        }
+    }
+
+    fun negotiateAdvance() {
+        val cur = _publisherMeeting.value ?: return
+        if (cur.roundsLeft <= 0 || cur.decision != "NEGOTIATING") return
+        val success = cur.persuasionScore >= 58
+        if (success) {
+            val nextAdv = (cur.offeredAdvance * 1.25f).toInt()
+            _publisherMeeting.value = cur.copy(
+                offeredAdvance = nextAdv,
+                persuasionScore = (cur.persuasionScore - 8).coerceAtLeast(15),
+                roundsLeft = cur.roundsLeft - 1,
+                lastEditorReply = "İlk baskı için bütçemizi zorlayıp avansınızı $nextAdv ₺ seviyesine çıkarıyoruz!"
+            )
+        } else {
+            _publisherMeeting.value = cur.copy(
+                persuasionScore = (cur.persuasionScore - 6).coerceAtLeast(10),
+                roundsLeft = cur.roundsLeft - 1,
+                lastEditorReply = "Avans artırımı için dosyanızın kalite puanı veya kurul iknası henüz yeterli değil."
+            )
+        }
+    }
+
+    fun finalizePublisherDeal() {
+        val cur = _publisherMeeting.value ?: return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val ms = manuscripts.value.firstOrNull { it.id == cur.selectedManuscriptId }
+        if (ms == null) {
+            _publisherMeeting.value = cur.copy(lastEditorReply = "Önce görüşmek istediğiniz bir taslak dosya seçmelisiniz (veya Yazı Masası'nda yeni bir dosya oluşturun).")
+            return
+        }
+        val accepted = cur.persuasionScore >= 46 || (ms.quality + cur.moodBonusPct) >= cur.house.minQuality
+        if (!accepted) {
+            _publisherMeeting.value = cur.copy(
+                decision = "REJECTED",
+                lastEditorReply = "Şimdilik dosya olgunlaşmamış görünüyor. Moda'da biraz daha yazıp gece ilhamıyla dönmenizi bekliyoruz."
+            )
+            return
+        }
+        viewModelScope.launch {
+            val advancePaid = cur.offeredAdvance / 2L
+            repository.updateManuscript(
+                ms.id,
+                mapOf(
+                    "publisherMode" to PublisherMode.TRADITIONAL.name,
+                    "publisherName" to cur.house.name,
+                    "royaltyRate" to cur.offeredRoyalty,
+                    "advanceAmount" to cur.offeredAdvance,
+                    "stage" to PublishingStage.CONTRACT.name,
+                    "stageProgress" to 65
+                )
+            )
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money + advancePaid),
+                    "reputation" to (profile.reputation + 28),
+                    "readers" to (profile.readers + 40),
+                    "funNeed" to (profile.funNeed + 16).coerceAtMost(100)
+                )
+            )
+            _publisherMeeting.value = cur.copy(
+                decision = "ACCEPTED",
+                lastEditorReply = "Tebrikler! “${ms.title}” için sözleşmemizi imzaladık. %${cur.offeredRoyalty} telif ve +$advancePaid ₺ ilk avans hesabınızda!"
+            )
+            showToast("${cur.house.name} ile sözleşme imzalandı! (+$advancePaid ₺ avans)", "#C99A4E")
         }
     }
 
@@ -1645,35 +1919,40 @@ class GameViewModel(
         val current = _activeManuscript.value ?: return
         val venue = _activeDeskVenue.value
         val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val mood = computeSimMood(profile, _activeActionLabel.value)
+        val (moodBonusPct, moodLabel) = computeWritingMoodBonus(mood, _simMinuteOfDay.value)
+        val boostedQuality = (quality * (1f + moodBonusPct / 100f)).toInt().coerceIn(10, 100)
         viewModelScope.launch {
             if (current.id.isBlank()) {
                 repository.createManuscript(
-                    current.copy(title = title, chapterText = chapterText, wordCount = wordCount, quality = quality, venueBonus = venue.qualityBonus, authorName = profile.penName)
+                    current.copy(title = title, chapterText = chapterText, wordCount = wordCount, quality = boostedQuality, venueBonus = venue.qualityBonus, authorName = profile.penName)
                 ).onSuccess { newId ->
-                    _activeManuscript.value = current.copy(id = newId, title = title, chapterText = chapterText, wordCount = wordCount, quality = quality)
+                    _activeManuscript.value = current.copy(id = newId, title = title, chapterText = chapterText, wordCount = wordCount, quality = boostedQuality)
                 }
             } else {
                 repository.updateManuscript(
                     current.id,
-                    mapOf("title" to title, "chapterText" to chapterText, "wordCount" to wordCount, "quality" to quality, "venueBonus" to venue.qualityBonus)
+                    mapOf("title" to title, "chapterText" to chapterText, "wordCount" to wordCount, "quality" to boostedQuality, "venueBonus" to venue.qualityBonus)
                 ).onSuccess {
-                    _activeManuscript.value = current.copy(title = title, chapterText = chapterText, wordCount = wordCount, quality = quality)
+                    _activeManuscript.value = current.copy(title = title, chapterText = chapterText, wordCount = wordCount, quality = boostedQuality)
                 }
             }
 
-            // Real author career progress, inspiration, and reputation gain:
+            // Real author career progress, inspiration, and mood-coupled reputation gain:
             val careerShiftProg = (wordCount / 10).coerceIn(5, 35)
-            val repBoost = if (quality >= 70) 6 else 2
+            val repBoost = if (boostedQuality >= 75) 8 else if (boostedQuality >= 58) 5 else 2
+            val energyDelta = if (wordCount > 120) -4 else -2
             repository.updateProfileFields(
                 currentUserId,
                 mapOf(
                     "workProgress" to (profile.workProgress + careerShiftProg).coerceAtMost(100),
                     "reputation" to (profile.reputation + repBoost),
-                    "inspiration" to (profile.inspiration + 15).coerceAtMost(100),
-                    "funNeed" to (profile.funNeed + 8).coerceAtMost(100)
+                    "inspiration" to (profile.inspiration + 16).coerceAtMost(100),
+                    "funNeed" to (profile.funNeed + 10).coerceAtMost(100),
+                    "energy" to (profile.energy + energyDelta).coerceIn(8, 100)
                 )
             )
-            showToast("“$title” kaydedildi. ($wordCount kelime · Kalite: $quality)", "#4F6F61")
+            showToast("“$title” kaydedildi · Kalite $boostedQuality ($moodLabel)", "#4F6F61")
         }
     }
 
