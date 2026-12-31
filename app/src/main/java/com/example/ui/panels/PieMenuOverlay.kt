@@ -22,10 +22,13 @@ import androidx.compose.material.icons.rounded.Backpack
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.ChildCare
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DirectionsBoat
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Handshake
+import androidx.compose.material.icons.rounded.LocalTaxi
 import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.SentimentVerySatisfied
 import androidx.compose.material.icons.rounded.ThumbUp
@@ -53,6 +56,8 @@ import com.example.data.model.PlayerProfile
 import com.example.data.model.SimNpcState
 import com.example.data.model.SimRole
 import com.example.data.model.StreetCatState
+import com.example.data.model.VehicleKind
+import com.example.data.model.VehicleState
 import com.example.data.model.WorldTapTarget
 import com.example.ui.SimInteraction
 import com.example.ui.theme.BrassGold
@@ -75,6 +80,7 @@ fun SimsPieActionCard(
     onSimInteraction: (SimNpcState, SimInteraction) -> Unit,
     onVenueInteract: (DistrictVenue) -> Unit,
     onPetCat: (StreetCatState) -> Unit = {},
+    onBoardVehicle: (VehicleState) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler { onDismiss() }
@@ -319,6 +325,73 @@ fun SimsPieActionCard(
                         Icon(Icons.Rounded.Pets, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Sev (+Mutluluk & +İlham)", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                is WorldTapTarget.Vehicle -> {
+                    val vehicle = target.vehicle
+                    val isFerry = vehicle.kind == VehicleKind.FERRY
+                    val isTaxi = vehicle.kind == VehicleKind.TAXI
+                    val icon = when (vehicle.kind) {
+                        VehicleKind.FERRY -> Icons.Rounded.DirectionsBoat
+                        VehicleKind.TAXI -> Icons.Rounded.LocalTaxi
+                        else -> Icons.Rounded.DirectionsCar
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isFerry) MarmaraTeal else BrassGold)
+                            ) {
+                                Icon(icon, contentDescription = null, tint = if (isFerry) SurfaceWhite else InkNavyDeep, modifier = Modifier.size(20.dp))
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = when {
+                                        isFerry -> "Şehir Hatları Vapuru"
+                                        isTaxi -> "İstanbul Sarı Taksi"
+                                        else -> "Otomobil"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = ParchmentLight
+                                )
+                                Text(
+                                    text = if (isFerry) "Karaköy / Beşiktaş seferi · Çay & simit" else "Gaz, fren, direksiyon & otomatik park",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = BrassGold
+                                )
+                            }
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Kapat", tint = ParchmentLight)
+                        }
+                    }
+                    Button(
+                        onClick = { onBoardVehicle(vehicle) },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isFerry) MarmaraTeal else BrassGold,
+                            contentColor = if (isFerry) SurfaceWhite else InkNavyDeep
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("pie_board_vehicle_button")
+                    ) {
+                        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isFerry) "Vapura Bin (35 ₺)" else if (isTaxi) "Taksiye Bin & Sür" else "Arabayı Sür",
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
 

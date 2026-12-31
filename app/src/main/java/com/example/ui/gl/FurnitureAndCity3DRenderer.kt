@@ -169,14 +169,82 @@ class FurnitureAndCity3DRenderer(
             drawTree(vpMatrix, pos.first, pos.second, isPalm = idx % 3 == 0, sway = sin(timeSec * 1.3f + idx) * 2.2f)
         }
 
+        // Opposite shore piers & coastal skyline (Karaköy & Beşiktaş) across Marmara Sea
+        drawOppositeShore(vpMatrix, timeSec)
+
         // Animated 3D Cars, Taxis, Historic Tram & Bosphorus Ferries
         for (v in vehicles) {
-            drawVehicle3D(vpMatrix, v)
+            drawVehicle3D(vpMatrix, v, timeSec)
         }
+
+        // Circling Marmara seagulls around the pier & ferries
+        val leadFerry = vehicles.firstOrNull { it.kind == VehicleKind.FERRY && it.isPlayerControlled }
+            ?: vehicles.firstOrNull { it.kind == VehicleKind.FERRY }
+        val gullCenterX = leadFerry?.x ?: 0f
+        val gullCenterZ = leadFerry?.z ?: 34f
+        drawSeagulls(vpMatrix, gullCenterX, gullCenterZ, timeSec)
 
         // Animated 3D Istanbul Street Cats
         for (cat in cats) {
             drawStreetCat(vpMatrix, cat, timeSec)
+        }
+    }
+
+    private fun drawOppositeShore(vpMatrix: FloatArray, timeSec: Float) {
+        // Distant opposite European shore strip
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(0f, -0.1f, 67f, sx = 150f, sy = 0.6f, sz = 14f),
+            grassDarkCol, specular = 0.03f
+        )
+        // Karaköy Pier (-14, 59.5)
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(-14f, 0.25f, 59.5f, sx = 7.4f, sy = 0.4f, sz = 6.2f),
+            woodDark, specular = 0.1f
+        )
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(-14f, 2.0f, 62.5f, sx = 6.8f, sy = 3.2f, sz = 4.2f),
+            floatArrayOf(0.84f, 0.78f, 0.68f, 1f), specular = 0.1f
+        )
+        // Beşiktaş Pier (18, 59.5)
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(18f, 0.25f, 59.5f, sx = 7.4f, sy = 0.4f, sz = 6.2f),
+            woodDark, specular = 0.1f
+        )
+        shader.drawMesh(
+            meshes.cube, vpMatrix,
+            shader.buildModelMatrix(18f, 2.2f, 62.5f, sx = 7.2f, sy = 3.6f, sz = 4.2f),
+            floatArrayOf(0.76f, 0.82f, 0.86f, 1f), specular = 0.12f
+        )
+        // Coastal white lighthouse with gently pulsing warm beacon
+        shader.drawMesh(
+            meshes.cylinder, vpMatrix,
+            shader.buildModelMatrix(2f, 3.4f, 61.5f, sx = 1.6f, sy = 6.8f, sz = 1.6f),
+            whiteMat, specular = 0.2f
+        )
+        val beaconPulse = 0.45f + abs(sin(timeSec * 1.8f)) * 0.5f
+        shader.drawMesh(
+            meshes.sphere, vpMatrix,
+            shader.buildModelMatrix(2f, 7.2f, 61.5f, sx = 0.9f, sy = 0.9f, sz = 0.9f),
+            roadLineCol, specular = 0.8f, emission = beaconPulse
+        )
+    }
+
+    private fun drawSeagulls(vpMatrix: FloatArray, cx: Float, cz: Float, timeSec: Float) {
+        for (i in 0 until 5) {
+            val angle = timeSec * (0.48f + i * 0.05f) + i * 1.25f
+            val r = 6.5f + (i % 3) * 2.4f
+            val gx = cx + cos(angle) * r
+            val gz = cz + sin(angle) * r
+            val gy = 5.4f + sin(timeSec * 1.4f + i) * 0.7f
+            val flap = sin(timeSec * 7.5f + i * 1.6f) * 22f
+            val rotY = (-angle * 180f / PI.toFloat())
+            shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(gx, gy, gz, rotYDeg = rotY, sx = 0.18f, sy = 0.12f, sz = 0.42f), whiteMat)
+            shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(gx - 0.34f, gy + 0.04f, gz, rotYDeg = rotY, rotZDeg = flap, sx = 0.56f, sy = 0.05f, sz = 0.18f), whiteMat)
+            shader.drawMesh(meshes.cube, vpMatrix, shader.buildModelMatrix(gx + 0.34f, gy + 0.04f, gz, rotYDeg = rotY, rotZDeg = -flap, sx = 0.56f, sy = 0.05f, sz = 0.18f), whiteMat)
         }
     }
 
@@ -393,69 +461,180 @@ class FurnitureAndCity3DRenderer(
         }
     }
 
-    private fun drawVehicle3D(vpMatrix: FloatArray, v: VehicleState) {
+    private fun drawVehicle3D(vpMatrix: FloatArray, v: VehicleState, timeSec: Float) {
         val body = GlMath.parseHexToRgba(v.bodyHex)
-        val rotY = when {
-            v.axisZ && v.dir > 0f -> 0f
-            v.axisZ && v.dir < 0f -> 180f
-            !v.axisZ && v.dir > 0f -> 90f
-            else -> -90f
-        }
+        val rotY = (v.headingRad * 180f / PI.toFloat())
+        val rad = v.headingRad
+        val fwdX = sin(rad)
+        val fwdZ = cos(rad)
+        val rightX = cos(rad)
+        val rightZ = -sin(rad)
+
         val isFerry = v.kind == VehicleKind.FERRY
         val isTram = v.kind == VehicleKind.TRAM
+        val isTaxi = v.kind == VehicleKind.TAXI
         val length = when {
-            isFerry -> 7.4f
+            isFerry -> 8.2f
             isTram -> 5.2f
-            else -> 2.7f
+            else -> 2.85f
         }
-        val width = if (isFerry) 2.5f else 1.45f
-        val yBase = if (isFerry) 0.35f else 0.48f
+        val width = if (isFerry) 2.75f else 1.48f
+        val yBase = if (isFerry) 0.38f + v.bobOffset else 0.48f
 
-        // Chassis
+        // Chassis with subtle pitch (dive/squat) and roll (corner lean / wave roll)
         shader.drawMesh(
             meshes.cube, vpMatrix,
-            shader.buildModelMatrix(v.x, yBase, v.z, rotYDeg = rotY, sx = width, sy = 0.55f, sz = length),
+            shader.buildModelMatrix(
+                v.x, yBase, v.z,
+                rotYDeg = rotY, rotXDeg = v.pitchDeg, rotZDeg = v.rollDeg,
+                sx = width, sy = if (isFerry) 0.65f else 0.54f, sz = length
+            ),
             body, specular = 0.55f
         )
-        // Cabin / glasshouse
-        shader.drawMesh(
-            meshes.cube, vpMatrix,
-            shader.buildModelMatrix(v.x, yBase + 0.48f, v.z, rotYDeg = rotY, sx = width * 0.84f, sy = 0.48f, sz = length * 0.58f),
-            floatArrayOf(0.82f, 0.90f, 0.96f, 1f), specular = 0.85f
-        )
+
         if (isFerry) {
-            // Iconic Bosphorus Ferry upper deck & yellow funnel
+            // Dark navy waterline hull trim
             shader.drawMesh(
                 meshes.cube, vpMatrix,
-                shader.buildModelMatrix(v.x, yBase + 0.92f, v.z, rotYDeg = rotY, sx = width * 0.72f, sy = 0.36f, sz = length * 0.46f),
-                whiteMat, specular = 0.45f
+                shader.buildModelMatrix(v.x, yBase - 0.24f, v.z, rotYDeg = rotY, rotXDeg = v.pitchDeg, rotZDeg = v.rollDeg, sx = width + 0.14f, sy = 0.26f, sz = length + 0.25f),
+                floatArrayOf(0.09f, 0.17f, 0.28f, 1f), specular = 0.4f
+            )
+            // Main passenger saloon with warm glowing cabin windows
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(v.x, yBase + 0.56f, v.z, rotYDeg = rotY, rotXDeg = v.pitchDeg, rotZDeg = v.rollDeg, sx = width * 0.86f, sy = 0.54f, sz = length * 0.64f),
+                whiteMat, specular = 0.5f
+            )
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(v.x, yBase + 0.60f, v.z, rotYDeg = rotY, rotXDeg = v.pitchDeg, rotZDeg = v.rollDeg, sx = width * 0.89f, sy = 0.22f, sz = length * 0.56f),
+                floatArrayOf(0.98f, 0.88f, 0.62f, 1f), specular = 0.75f, emission = 0.28f
+            )
+            // Open upper observation deck + iconic Şehir Hatları yellow/black funnel
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(v.x, yBase + 1.02f, v.z, rotYDeg = rotY, rotXDeg = v.pitchDeg, rotZDeg = v.rollDeg, sx = width * 0.76f, sy = 0.34f, sz = length * 0.48f),
+                floatArrayOf(0.94f, 0.92f, 0.86f, 1f), specular = 0.45f
             )
             shader.drawMesh(
                 meshes.cylinder, vpMatrix,
-                shader.buildModelMatrix(v.x, yBase + 1.45f, v.z, sx = 0.65f, sy = 0.9f, sz = 0.65f),
-                roadLineCol, specular = 0.3f
-            )
-        } else if (isTram) {
-            // Nostalgic red Kadıköy–Moda tram pantograph & cream stripe
-            shader.drawMesh(
-                meshes.cube, vpMatrix,
-                shader.buildModelMatrix(v.x, yBase + 0.22f, v.z, rotYDeg = rotY, sx = width + 0.04f, sy = 0.14f, sz = length + 0.04f),
-                whiteMat, specular = 0.3f
+                shader.buildModelMatrix(v.x, yBase + 1.62f, v.z, rotYDeg = rotY, sx = 0.68f, sy = 0.96f, sz = 0.68f),
+                roadLineCol, specular = 0.32f
             )
             shader.drawMesh(
-                meshes.cube, vpMatrix,
-                shader.buildModelMatrix(v.x, yBase + 1.05f, v.z, rotYDeg = rotY, sx = 0.14f, sy = 0.55f, sz = 0.65f),
-                metalCol, specular = 0.8f
+                meshes.cylinder, vpMatrix,
+                shader.buildModelMatrix(v.x, yBase + 2.04f, v.z, rotYDeg = rotY, sx = 0.70f, sy = 0.20f, sz = 0.70f),
+                blackMat, specular = 0.2f
             )
-        }
-        if (!isFerry) {
-            for (wx in floatArrayOf(-0.68f, 0.68f)) {
-                for (wz in floatArrayOf(-0.85f, 0.85f)) {
-                    val rx = if (v.axisZ) wx else wz
-                    val rz = if (v.axisZ) wz else wx
+            // Animated steam puffs drifting gently from the funnel
+            for (s in 0..2) {
+                val p = (timeSec * 0.9f + s * 0.33f) % 1f
+                val sx = v.x - fwdX * (p * 1.4f)
+                val sz = v.z - fwdZ * (p * 1.4f)
+                val sy = yBase + 2.3f + p * 1.5f
+                val r = 0.28f + p * 0.46f
+                shader.drawMesh(
+                    meshes.sphere, vpMatrix,
+                    shader.buildModelMatrix(sx, sy, sz, sx = r, sy = r * 0.8f, sz = r),
+                    floatArrayOf(0.95f, 0.96f, 0.98f, 1f), specular = 0.05f, emission = 0.12f
+                )
+            }
+            // Foamy wake trail behind moving ferry
+            if (v.currentSpeed > 0.4f) {
+                for (w in 1..3) {
+                    val distBack = 4.6f + w * 2.2f + (timeSec * 1.5f % 1.2f)
+                    val wx = v.x - fwdX * distBack
+                    val wz = v.z - fwdZ * distBack
+                    val ww = width * (0.72f + w * 0.25f)
+                    shader.drawMesh(
+                        meshes.cube, vpMatrix,
+                        shader.buildModelMatrix(wx, -0.06f, wz, rotYDeg = rotY, sx = ww, sy = 0.05f, sz = 1.1f),
+                        floatArrayOf(0.84f, 0.94f, 0.98f, 1f), specular = 0.25f, emission = 0.12f
+                    )
+                }
+            }
+            // Lowering wooden boarding ramp when docked/boarding
+            if (v.rampOpen > 0.05f) {
+                val rampLen = 2.4f * v.rampOpen
+                shader.drawMesh(
+                    meshes.cube, vpMatrix,
+                    shader.buildModelMatrix(v.x, yBase + 0.12f, v.z - 2.4f - rampLen * 0.5f, sx = 1.25f, sy = 0.12f, sz = rampLen),
+                    woodLight, specular = 0.15f
+                )
+            }
+        } else {
+            // Car / Taxi / Tram cabin glasshouse
+            shader.drawMesh(
+                meshes.cube, vpMatrix,
+                shader.buildModelMatrix(v.x, yBase + 0.48f, v.z, rotYDeg = rotY, rotXDeg = v.pitchDeg, rotZDeg = v.rollDeg, sx = width * 0.84f, sy = 0.48f, sz = length * 0.58f),
+                floatArrayOf(0.80f, 0.89f, 0.96f, 1f), specular = 0.85f
+            )
+            // Classic yellow roof TAKSİ beacon sign
+            if (isTaxi) {
+                shader.drawMesh(
+                    meshes.cube, vpMatrix,
+                    shader.buildModelMatrix(v.x, yBase + 0.82f, v.z, rotYDeg = rotY, sx = 0.52f, sy = 0.18f, sz = 0.24f),
+                    floatArrayOf(1.0f, 0.92f, 0.42f, 1f),
+                    specular = 0.5f,
+                    emission = if (v.headlightsOn) 0.85f else 0.25f
+                )
+            } else if (isTram) {
+                // Nostalgic red Kadıköy–Moda tram pantograph & cream stripe
+                shader.drawMesh(
+                    meshes.cube, vpMatrix,
+                    shader.buildModelMatrix(v.x, yBase + 0.22f, v.z, rotYDeg = rotY, sx = width + 0.04f, sy = 0.14f, sz = length + 0.04f),
+                    whiteMat, specular = 0.3f
+                )
+                shader.drawMesh(
+                    meshes.cube, vpMatrix,
+                    shader.buildModelMatrix(v.x, yBase + 1.05f, v.z, rotYDeg = rotY, sx = 0.14f, sy = 0.55f, sz = 0.65f),
+                    metalCol, specular = 0.8f
+                )
+            }
+            // Front headlights + soft ground glow beams when switched on / at dusk & night
+            val frontDist = length * 0.5f + 0.02f
+            for (side in floatArrayOf(-0.46f, 0.46f)) {
+                val hx = v.x + fwdX * frontDist + rightX * side
+                val hz = v.z + fwdZ * frontDist + rightZ * side
+                shader.drawMesh(
+                    meshes.cube, vpMatrix,
+                    shader.buildModelMatrix(hx, yBase + 0.04f, hz, rotYDeg = rotY, sx = 0.26f, sy = 0.14f, sz = 0.08f),
+                    if (v.headlightsOn) floatArrayOf(1.0f, 0.96f, 0.72f, 1f) else whiteMat,
+                    emission = if (v.headlightsOn) 0.95f else 0.08f
+                )
+                if (v.headlightsOn) {
+                    val bx = v.x + fwdX * (frontDist + 2.1f) + rightX * side
+                    val bz = v.z + fwdZ * (frontDist + 2.1f) + rightZ * side
+                    GLES20.glEnable(GLES20.GL_BLEND)
+                    GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+                    shader.drawMesh(
+                        meshes.cube, vpMatrix,
+                        shader.buildModelMatrix(bx, 0.05f, bz, rotYDeg = rotY, sx = 0.95f, sy = 0.02f, sz = 3.8f),
+                        floatArrayOf(1.0f, 0.94f, 0.68f, 0.22f),
+                        emission = 0.65f
+                    )
+                    GLES20.glDisable(GLES20.GL_BLEND)
+                }
+                // Rear brake / tail lights (bright crimson when braking)
+                val rx = v.x - fwdX * frontDist + rightX * side
+                val rz = v.z - fwdZ * frontDist + rightZ * side
+                shader.drawMesh(
+                    meshes.cube, vpMatrix,
+                    shader.buildModelMatrix(rx, yBase + 0.06f, rz, rotYDeg = rotY, sx = 0.28f, sy = 0.14f, sz = 0.08f),
+                    if (v.braking) floatArrayOf(1.0f, 0.18f, 0.14f, 1f) else floatArrayOf(0.55f, 0.12f, 0.12f, 1f),
+                    emission = if (v.braking) 0.95f else if (v.headlightsOn) 0.35f else 0.05f
+                )
+            }
+            // Four wheels aligned with car heading; front wheels steer dynamically!
+            for (side in floatArrayOf(-0.70f, 0.70f)) {
+                for (axle in floatArrayOf(-0.90f, 0.90f)) {
+                    val isFront = axle > 0f
+                    val wheelYaw = rotY + if (isFront) v.steerAngleDeg else 0f
+                    val wx = v.x + fwdX * axle + rightX * side
+                    val wz = v.z + fwdZ * axle + rightZ * side
                     shader.drawMesh(
                         meshes.cylinder, vpMatrix,
-                        shader.buildModelMatrix(v.x + rx, 0.22f, v.z + rz, rotZDeg = if (v.axisZ) 90f else 0f, rotXDeg = if (v.axisZ) 0f else 90f, sx = 0.42f, sy = 0.18f, sz = 0.42f),
+                        shader.buildModelMatrix(wx, 0.24f, wz, rotYDeg = wheelYaw, rotZDeg = 90f, sx = 0.44f, sy = 0.19f, sz = 0.44f),
                         blackMat, specular = 0.25f
                     )
                 }

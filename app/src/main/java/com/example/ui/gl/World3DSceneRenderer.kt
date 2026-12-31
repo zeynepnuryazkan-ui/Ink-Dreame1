@@ -22,6 +22,7 @@ import com.example.data.model.SimMood
 import com.example.data.model.SimNpcState
 import com.example.data.model.StreetCatState
 import com.example.data.model.TimeMood
+import com.example.data.model.VehicleKind
 import com.example.data.model.VehicleState
 import com.example.data.model.WallOrientation
 import com.example.data.model.WallVisibilityMode
@@ -59,7 +60,10 @@ data class WorldRenderSnapshot(
     val isBuildMode: Boolean,
     val selectedFurnitureId: String?,
     val timeMood: TimeMood,
-    val timeSec: Float
+    val timeSec: Float,
+    val activeVehicleId: Int? = null,
+    val activeVehicleKind: VehicleKind? = null,
+    val activeVehicleBob: Float = 0f
 )
 
 sealed interface RayPickResult {
@@ -69,6 +73,7 @@ sealed interface RayPickResult {
     data class PickedWallEdge(val gx: Int, val gz: Int, val orientation: WallOrientation, val existing: HomeWallSegment?) : RayPickResult
     data class PickedHomeTile(val gx: Int, val gz: Int) : RayPickResult
     data class PickedVenue(val venue: DistrictVenue) : RayPickResult
+    data class PickedVehicle(val vehicle: VehicleState) : RayPickResult
     data class PickedGround(val x: Float, val z: Float) : RayPickResult
 }
 
@@ -112,19 +117,40 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
         GLES20.glClearColor(skyR, skyG, skyB, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
-        // Compute 360° orbit camera around player (or house center in build mode)
-        val targetX = if (snap.isBuildMode) HOME_LOT_CENTER_X else snap.playerX
-        val targetY = if (snap.isBuildMode) 0.5f else if (snap.cameraMode == CameraMode.CLOSEUP) 1.35f else 1.05f
+        // Compute 360° orbit camera around player (or house center in build mode, or cinematic vehicle chase/deck view)
+        val onFerry = snap.activeVehicleKind == VehicleKind.FERRY
+        val inCar = snap.activeVehicleKind == VehicleKind.CAR || snap.activeVehicleKind == VehicleKind.TAXI
+        val waveSwayX = if (onFerry) sin(snap.timeSec * 0.9f) * 0.25f else 0f
+        val waveSwayY = if (onFerry) sin(snap.timeSec * 1.4f) * 0.16f else 0f
+
+        val targetX = if (snap.isBuildMode) HOME_LOT_CENTER_X else snap.playerX + waveSwayX
+        val targetY = when {
+            snap.isBuildMode -> 0.5f
+            onFerry -> 2.1f + snap.activeVehicleBob
+            inCar -> 1.1f
+            snap.cameraMode == CameraMode.CLOSEUP -> 1.35f
+            else -> 1.05f
+        }
         val targetZ = if (snap.isBuildMode) HOME_LOT_CENTER_Z else snap.playerZ
 
-        val baseDist = if (snap.isBuildMode) 19.5f else snap.cameraMode.defaultDistance
-        val dist = (baseDist / snap.cameraZoom.coerceIn(0.45f, 2.4f)).coerceIn(3.4f, 42f)
-        val pitch = (snap.cameraMode.pitchRad + snap.cameraPitchOffset).coerceIn(0.14f, 1.25f)
+        val baseDist = when {
+            snap.isBuildMode -> 19.5f
+            onFerry -> 16.5f
+            inCar -> 11.2f
+            else -> snap.cameraMode.defaultDistance
+        }
+        val dist = (baseDist / snap.cameraZoom.coerceIn(0.45f, 2.4f)).coerceIn(3.4f, 44f)
+        val basePitch = when {
+            onFerry -> 0.34f
+            inCar -> 0.36f
+            else -> snap.cameraMode.pitchRad
+        }
+        val pitch = (basePitch + snap.cameraPitchOffset).coerceIn(0.14f, 1.25f)
         val yaw = snap.cameraYaw
 
         val horiz = dist * cos(pitch)
         val camX = targetX + sin(yaw) * horiz
-        val camY = targetY + dist * sin(pitch)
+        val camY = targetY + dist * sin(pitch) + waveSwayY
         val camZ = targetZ + cos(yaw) * horiz
 
         camPos[0] = camX; camPos[1] = camY; camPos[2] = camZ
@@ -191,6 +217,12 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
             val moving = npc.routine == RoutineActivity.STROLL || npc.routine == RoutineActivity.PLAY
             val sleeping = npc.routine == RoutineActivity.SLEEP
             val seated = npc.routine == RoutineActivity.COFFEE || npc.routine == RoutineActivity.WORK
+            val npcMood = when {
+                npc.romance >= 55 -> com.example.data.model.SimMood.FLIRTY
+                npc.routine == RoutineActivity.WORK -> com.example.data.model.SimMood.FOCUSED
+                npc.routine == RoutineActivity.PLAY -> com.example.data.model.SimMood.ENERGIZED
+                else -> com.example.data.model.SimMood.HAPPY
+            }
             simRenderer.drawSim(
                 vpMatrix = vpMatrix,
                 x = npc.posX,
@@ -205,12 +237,15 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                 isSleeping = sleeping,
                 isTalking = false,
                 timeSec = snap.timeSec,
-                plumbobColorHex = null
+                plumbobColorHex = null,
+                mood = npcMood
             )
         }
 
         // 5. Active Player Sim with anatomical customization + floating Plumbob
-        if (!snap.isBuildMode) {
+        // (Hidden inside car/taxi cabin; shown standing on upper deck when riding the ferry!)
+        val inCarCabin = snap.activeVehicleKind == VehicleKind.CAR || snap.activeVehicleKind == VehicleKind.TAXI
+        if (!snap.isBuildMode && !inCarCabin) {
             val p = snap.profile
             val playerAppear = SimAppearanceParams(
                 skinTone = p.skinTone,
@@ -225,10 +260,11 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                 shoulderWidth = p.shoulderWidth,
                 faceRoundness = p.faceRoundness
             )
+            val playerY = if (snap.activeVehicleKind == VehicleKind.FERRY) 1.88f + snap.activeVehicleBob else 0.05f
             simRenderer.drawSim(
                 vpMatrix = vpMatrix,
                 x = snap.playerX,
-                y = 0.05f,
+                y = playerY,
                 z = snap.playerZ,
                 facingRad = snap.playerFacing,
                 appearance = playerAppear,
@@ -239,7 +275,8 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                 isSleeping = snap.isSleeping,
                 isTalking = false,
                 timeSec = snap.timeSec,
-                plumbobColorHex = snap.simMood.plumbobHex
+                plumbobColorHex = snap.simMood.plumbobHex,
+                mood = snap.simMood
             )
         }
     }
@@ -289,6 +326,19 @@ class World3DSceneRenderer : GLSurfaceView.Renderer {
                 cat.posX + 0.50f, 0.85f, cat.posZ + 0.50f
             )
             if (t != null) return RayPickResult.PickedCat(cat)
+        }
+
+        // Driveable cars, taxis & rideable ferries
+        for (v in snap.vehicles) {
+            if (v.kind == VehicleKind.TRAM) continue
+            val half = if (v.kind == VehicleKind.FERRY) 3.8f else 1.8f
+            val hMax = if (v.kind == VehicleKind.FERRY) 3.2f else 1.9f
+            val t = GlMath.rayIntersectBox(
+                ray,
+                v.x - half, 0f, v.z - half,
+                v.x + half, hMax, v.z + half
+            )
+            if (t != null) return RayPickResult.PickedVehicle(v)
         }
 
         val furnHit = pickFurniture(ray, snap.furniture)

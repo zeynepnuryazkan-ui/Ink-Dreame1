@@ -66,8 +66,11 @@ import com.example.data.model.computeSimMood
 import com.example.data.model.computeWritingMoodBonus
 import com.example.ui.gl.SimsGLSurfaceView
 import com.example.ui.gl.WorldRenderSnapshot
+import androidx.compose.material.icons.rounded.LocalTaxi
+import com.example.ui.hud.ActiveVehicleHud
 import com.example.ui.hud.SimsBottomControlBar
 import com.example.ui.hud.SimsDrawerPanel
+import com.example.ui.hud.VehicleProximityPill
 import com.example.ui.panels.BuildBuyDock
 import com.example.ui.panels.IstanbulDistrictMapSheet
 import com.example.ui.panels.OfflineWelcomeDialog
@@ -142,6 +145,8 @@ fun GameWorldScreen(
     val publisherMeeting by viewModel.publisherMeeting.collectAsStateWithLifecycle()
     val offlineSummary by viewModel.offlineSummary.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
+    val activeVehicleSession by viewModel.activeVehicleSession.collectAsStateWithLifecycle()
+    val vehiclePrompt by viewModel.vehiclePrompt.collectAsStateWithLifecycle()
 
     val simMood = remember(profile, activeActionLabel) { computeSimMood(profile, activeActionLabel) }
     val (moodBonusPct, moodBonusLabel) = remember(simMood, simMinuteOfDay) {
@@ -149,6 +154,9 @@ fun GameWorldScreen(
     }
     val selectedFurniture = remember(homeFurniture, selectedFurnitureId) {
         homeFurniture.firstOrNull { it.id == selectedFurnitureId }
+    }
+    val activeVehicleObj = activeVehicleSession?.let { sess ->
+        viewModel.vehicles.firstOrNull { it.id == sess.vehicleId }
     }
 
     val renderSnapshot = WorldRenderSnapshot(
@@ -175,7 +183,10 @@ fun GameWorldScreen(
         isBuildMode = isBuildMode,
         selectedFurnitureId = selectedFurnitureId,
         timeMood = timeMood,
-        timeSec = worldTime
+        timeSec = worldTime,
+        activeVehicleId = activeVehicleSession?.vehicleId,
+        activeVehicleKind = activeVehicleSession?.kind,
+        activeVehicleBob = activeVehicleObj?.bobOffset ?: 0f
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -188,8 +199,8 @@ fun GameWorldScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Responsive Two-Row Top-Bar Controls (prevents buttons from ever being squished on portrait phones)
-        if (activePanel == ActivePanel.NONE) {
+        // Responsive Two-Row Top-Bar Controls (hidden when inside vehicle cockpit/ferry deck)
+        if (activePanel == ActivePanel.NONE && activeVehicleSession == null) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -322,6 +333,25 @@ fun GameWorldScreen(
                                 Text(if (isSprinting) "Koşuyor" else "Yürü / Koş", style = MaterialTheme.typography.labelSmall, color = ParchmentLight)
                             }
                         }
+
+                        Surface(
+                            onClick = viewModel::summonAndBoardTaxi,
+                            shape = RoundedCornerShape(50),
+                            color = InkNavyDeep.copy(alpha = 0.86f),
+                            border = BorderStroke(1.dp, BrassGold),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("summon_taxi_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.LocalTaxi, contentDescription = "Taksi Çağır", tint = BrassGold, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Taksi Çağır", style = MaterialTheme.typography.labelSmall, color = ParchmentLight)
+                            }
+                        }
                     }
 
                     Surface(
@@ -364,9 +394,24 @@ fun GameWorldScreen(
             }
         }
 
-        // Sims 4 Bottom HUD + Slide-up Drawers + Build/Buy Mode
+        // Active Driving Cockpit / Ferry Deck HUD vs Normal Sims 4 Bottom HUD
         if (activePanel == ActivePanel.NONE) {
-            if (isBuildMode) {
+            val currentVehicleSession = activeVehicleSession
+            if (currentVehicleSession != null) {
+                ActiveVehicleHud(
+                    session = currentVehicleSession,
+                    onDriveInput = viewModel::setDriveControls,
+                    onToggleHeadlights = viewModel::toggleHeadlights,
+                    onToggleLaneAssist = viewModel::toggleLaneAssist,
+                    onHonkOrWhistle = viewModel::honkOrWhistle,
+                    onAutoDriveTo = viewModel::autoDriveToVenue,
+                    onSelectFerryRoute = viewModel::selectFerryRoute,
+                    onStartFerryNow = viewModel::startFerryVoyageNow,
+                    onEnjoyTeaSimit = viewModel::enjoyFerryTeaAndSimit,
+                    onExitVehicle = viewModel::exitVehicle,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else if (isBuildMode) {
                 BuildBuyDock(
                     profile = profile,
                     placedFurniture = homeFurniture,
@@ -398,11 +443,20 @@ fun GameWorldScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (activeDrawer == HudDrawerTab.NONE) {
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .padding(start = 14.dp, bottom = 2.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Bottom
                         ) {
                             VirtualJoystick(onMove = viewModel::setJoystick)
+                            vehiclePrompt?.let { prompt ->
+                                VehicleProximityPill(
+                                    prompt = prompt,
+                                    onBoard = viewModel::boardVehicleById
+                                )
+                            }
                         }
                     } else {
                         SimsDrawerPanel(
@@ -455,6 +509,7 @@ fun GameWorldScreen(
                     onSimInteraction = viewModel::interactWithNpc,
                     onVenueInteract = viewModel::walkToVenueAndUse,
                     onPetCat = viewModel::petCat,
+                    onBoardVehicle = { vehicle -> viewModel.boardVehicleById(vehicle.id) },
                     modifier = Modifier
                         .align(Alignment.Center)
                         .padding(horizontal = 20.dp)

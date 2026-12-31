@@ -263,10 +263,10 @@ fun CharacterCreatorScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    MorphSlider("Boy", bodyHeight, 0.88f..1.14f) { bodyHeight = it }
-                    MorphSlider("Vücut Yapısı", bodyBuild, 0.82f..1.25f) { bodyBuild = it }
-                    MorphSlider("Omuz Genişliği", shoulderWidth, 0.86f..1.22f) { shoulderWidth = it }
-                    MorphSlider("Yüz Hatları", faceRoundness, 0.86f..1.18f) { faceRoundness = it }
+                    MorphSlider("Boy", bodyHeight, 0.90f..1.12f) { bodyHeight = it }
+                    MorphSlider("Vücut Yapısı", bodyBuild, 0.88f..1.18f) { bodyBuild = it }
+                    MorphSlider("Omuz Genişliği", shoulderWidth, 0.92f..1.14f) { shoulderWidth = it }
+                    MorphSlider("Yüz Hatları", faceRoundness, 0.90f..1.12f) { faceRoundness = it }
                 }
             }
 

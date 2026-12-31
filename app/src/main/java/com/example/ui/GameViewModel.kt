@@ -46,7 +46,11 @@ import com.example.data.model.SocialEvent
 import com.example.data.model.StreetCatState
 import com.example.data.model.TURKISH_PUBLISHERS
 import com.example.data.model.TimeMood
+import com.example.data.model.ActiveVehicleSession
+import com.example.data.model.FerryPhase
+import com.example.data.model.FerryRoute
 import com.example.data.model.VehicleKind
+import com.example.data.model.VehiclePrompt
 import com.example.data.model.VehicleState
 import com.example.data.model.PublisherMeetingState
 import com.example.data.model.FRONT_DOOR_X
@@ -65,6 +69,7 @@ import com.example.data.model.homeGridToWorld
 import com.example.data.model.isInsideHouse
 import com.example.data.model.resolveWallCollision
 import com.example.data.remote.CloudMultiplayerRepository
+import com.example.ui.audio.VehicleAudioPlayer
 import com.example.ui.gl.RayPickResult
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -374,22 +379,34 @@ class GameViewModel(
     private val _toast = MutableStateFlow<GameToast?>(null)
     val toast = _toast.asStateFlow()
 
+    private val _activeVehicleSession = MutableStateFlow<ActiveVehicleSession?>(null)
+    val activeVehicleSession = _activeVehicleSession.asStateFlow()
+
+    private val _vehiclePrompt = MutableStateFlow<VehiclePrompt?>(null)
+    val vehiclePrompt = _vehiclePrompt.asStateFlow()
+
     // Continuous Istanbul Traffic: Taxis, Cars, Nostalgic Kadıköy–Moda Tram & 2 Bosphorus Ferries
     // All road/rail lanes are strictly outside HOME_LOT (X ∈ [-8.25, 8.25], Z ∈ [-6.6, 6.6]) and all venues.
     val vehicles = listOf(
-        VehicleState(1, VehicleKind.TAXI, -36f, 9.6f, -62f, 62f, 1f, 8.2f, "#F2BE22"),
-        VehicleState(2, VehicleKind.CAR, 8f, 9.6f, -62f, 62f, 1f, 9.6f, "#F4F5F7"),
-        VehicleState(3, VehicleKind.CAR, 32f, -24.5f, -62f, 62f, -1f, 8.8f, "#C83E3B"),
-        VehicleState(4, VehicleKind.TAXI, -12f, -10.8f, -62f, 62f, -1f, 9.2f, "#F2BE22"),
-        VehicleState(5, VehicleKind.CAR, -11.4f, -14f, -33.5f, 10.2f, 1f, 7.6f, "#2F6E7E", axisZ = true),
-        VehicleState(6, VehicleKind.CAR, 11.4f, 6f, -33.5f, 10.2f, -1f, 8.4f, "#EAECEF", axisZ = true),
+        VehicleState(1, VehicleKind.TAXI, -24f, 9.6f, -62f, 62f, 1f, 7.6f, "#F2BE22"),
+        VehicleState(2, VehicleKind.CAR, 8f, 9.6f, -62f, 62f, 1f, 9.2f, "#F4F5F7"),
+        VehicleState(3, VehicleKind.CAR, 32f, -24.5f, -62f, 62f, -1f, 8.4f, "#C83E3B"),
+        VehicleState(4, VehicleKind.TAXI, -12f, -10.8f, -62f, 62f, -1f, 8.8f, "#F2BE22"),
+        VehicleState(5, VehicleKind.CAR, -11.4f, -14f, -33.5f, 10.2f, 1f, 7.2f, "#2F6E7E", axisZ = true),
+        VehicleState(6, VehicleKind.CAR, 11.4f, 6f, -33.5f, 10.2f, -1f, 8.0f, "#EAECEF", axisZ = true),
         VehicleState(7, VehicleKind.TRAM, -18f, 11.7f, -60f, 60f, 1f, 5.4f, "#B8292F"),
-        VehicleState(8, VehicleKind.FERRY, -22f, 34.0f, -68f, 68f, 1f, 3.6f, "#FAF6EE"),
+        VehicleState(8, VehicleKind.FERRY, 0f, 30.8f, -68f, 68f, 1f, 3.6f, "#FAF6EE"),
         VehicleState(9, VehicleKind.FERRY, 28f, 44.0f, -68f, 68f, -1f, 4.1f, "#EBF2F5")
     )
 
     private var joystickX = 0f
     private var joystickY = 0f
+    private var driveThrottleInput = 0f   // -1f (brake/reverse) .. +1f (gas)
+    private var driveSteerInput = 0f      // -1f (left) .. +1f (right)
+    private var ferryPhaseElapsed = 0f
+    private var ferrySeagullCooldown = 0f
+    private var lastAutoHornMs = 0L
+    private var taxiDistanceAccum = 0f
     private var walkTarget: Pair<Float, Float>? = null
     private var pendingSubWaypoint: Pair<Float, Float>? = null
     private var pendingFurnitureUse: PlacedFurniture? = null
@@ -476,23 +493,75 @@ class GameViewModel(
                     }
                 }
 
-                // Vehicles & Autonomous NPC Daily Routines
+                // Vehicles, Active Driving / Ferry Session & Autonomous NPC Daily Routines
                 if (speedMul > 0f) {
+                    val activeSession = _activeVehicleSession.value
+                    val isNightNow = _timeMood.value == TimeMood.NIGHT || _timeMood.value == TimeMood.GOLDEN
                     for (v in vehicles) {
+                        if (v.kind == VehicleKind.FERRY) {
+                            v.bobOffset = kotlin.math.sin(_worldTime.value * 1.6f + v.id * 1.3f) * 0.14f
+                            v.rollDeg = kotlin.math.sin(_worldTime.value * 1.15f + v.id) * 2.4f
+                            v.pitchDeg = kotlin.math.cos(_worldTime.value * 0.95f + v.id * 0.8f) * 1.2f
+                        }
+                        if (activeSession != null && activeSession.vehicleId == v.id) {
+                            continue // stepped cleanly by stepPlayerVehicle below
+                        }
+                        if (v.kind == VehicleKind.CAR || v.kind == VehicleKind.TAXI) {
+                            v.headlightsOn = isNightNow
+                            v.steerAngleDeg = 0f
+                            v.braking = false
+                        }
+                        // Yield softly to the player's car or nearby pedestrians on the same lane
+                        var yieldStop = false
+                        if (v.kind == VehicleKind.CAR || v.kind == VehicleKind.TAXI) {
+                            val aheadX = if (v.axisZ) 0f else v.dir
+                            val aheadZ = if (v.axisZ) v.dir else 0f
+                            for (other in vehicles) {
+                                if (other.id == v.id || other.kind == VehicleKind.FERRY || other.kind == VehicleKind.TRAM) continue
+                                val dx = other.x - v.x
+                                val dz = other.z - v.z
+                                val proj = dx * aheadX + dz * aheadZ
+                                val lateral = kotlin.math.abs(dx * aheadZ - dz * aheadX)
+                                if (proj in 0.8f..4.9f && lateral < 1.8f) {
+                                    yieldStop = true
+                                    v.braking = true
+                                    break
+                                }
+                            }
+                            // Yield gently to player walking right in front of an AI car
+                            if (activeSession == null) {
+                                val pdx = _playerX.value - v.x
+                                val pdz = _playerZ.value - v.z
+                                val pProj = pdx * aheadX + pdz * aheadZ
+                                val pLat = kotlin.math.abs(pdx * aheadZ - pdz * aheadX)
+                                if (pProj in 0.5f..4.2f && pLat < 1.5f) {
+                                    yieldStop = true
+                                    v.braking = true
+                                }
+                            }
+                        }
+                        if (yieldStop) continue
+
                         var nextX = v.x
                         var nextZ = v.z
                         if (v.axisZ) {
                             nextZ += v.dir * v.speed * simDt
                             if (v.dir > 0f && nextZ > v.maxPos) nextZ = v.minPos
                             if (v.dir < 0f && nextZ < v.minPos) nextZ = v.maxPos
+                            v.headingRad = if (v.dir >= 0f) 0f else kotlin.math.PI.toFloat()
                         } else {
                             nextX += v.dir * v.speed * simDt
                             if (v.dir > 0f && nextX > v.maxPos) nextX = v.minPos
                             if (v.dir < 0f && nextX < v.minPos) nextX = v.maxPos
+                            v.headingRad = if (v.dir >= 0f) (kotlin.math.PI * 0.5).toFloat() else -(kotlin.math.PI * 0.5).toFloat()
+                        }
+                        if (v.kind == VehicleKind.FERRY) {
+                            v.rampOpen = (v.rampOpen - rawDt * 1.4f).coerceAtLeast(0f)
                         }
                         if (!isVehicleBlockedByStructure(nextX, nextZ, v)) {
                             v.x = nextX
                             v.z = nextZ
+                            v.currentSpeed = v.speed
                         }
                     }
                     stepAutonomousNpcs(simDt)
@@ -505,8 +574,13 @@ class GameViewModel(
                     syncCloudPresenceIfNeeded(now)
                 }
 
-                // Player Locomotion (Joystick is camera-relative; Auto-Walk target is WORLD-SPACE!)
-                if (!_isSeated.value && !_isSleeping.value && !_isBuildMode.value) {
+                // Player Vehicle Mode (Driving Car/Taxi or Riding Ferry) vs On-Foot Locomotion
+                val riding = _activeVehicleSession.value
+                if (riding != null) {
+                    _vehiclePrompt.value = null
+                    _isMoving.value = false
+                    stepPlayerVehicle(riding, rawDt, now)
+                } else if (!_isSeated.value && !_isSleeping.value && !_isBuildMode.value) {
                     val joyMag = hypot(joystickX, joystickY)
                     val target = walkTarget
                     var worldMx = 0f
@@ -601,8 +675,10 @@ class GameViewModel(
                     } else {
                         _isMoving.value = false
                     }
+                    updateVehicleProximityPrompt()
                 } else {
                     _isMoving.value = false
+                    _vehiclePrompt.value = null
                 }
 
                 val currentProfile = (profileState.value as? ProfileUiState.Ready)?.profile
@@ -980,6 +1056,9 @@ class GameViewModel(
             }
             is RayPickResult.PickedVenue -> {
                 _worldTapTarget.value = WorldTapTarget.NeighborhoodVenue(result.venue)
+            }
+            is RayPickResult.PickedVehicle -> {
+                _worldTapTarget.value = WorldTapTarget.Vehicle(result.vehicle)
             }
             is RayPickResult.PickedGround -> {
                 _worldTapTarget.value = null
@@ -2884,6 +2963,629 @@ class GameViewModel(
 
     fun backgroundQualityBonus(bgName: String): Int =
         LiteraryBackground.entries.firstOrNull { it.name == bgName }?.qualityBonus ?: 6
+
+    // --- Rideable Ferry & Drivable Car / Taxi Engine ---
+
+    fun setDriveControls(throttle: Float, steer: Float) {
+        driveThrottleInput = throttle.coerceIn(-1f, 1f)
+        driveSteerInput = steer.coerceIn(-1f, 1f)
+    }
+
+    fun boardVehicleById(vehicleId: Int) {
+        val v = vehicles.firstOrNull { it.id == vehicleId } ?: return
+        if (v.kind == VehicleKind.FERRY) {
+            boardFerry(FerryRoute.KARAKOY)
+        } else {
+            boardCarOrTaxi(v)
+        }
+    }
+
+    fun summonAndBoardTaxi() {
+        val taxi = vehicles.firstOrNull { it.kind == VehicleKind.TAXI } ?: return
+        // Bring taxi gently onto the closest open Sahil Caddesi roadside spot outside home lot
+        taxi.x = _playerX.value.coerceIn(-42f, 42f)
+        taxi.z = if (_playerZ.value < -6f) -10.8f else 9.6f
+        taxi.headingRad = (kotlin.math.PI * 0.5).toFloat()
+        taxi.currentSpeed = 0f
+        boardCarOrTaxi(taxi)
+    }
+
+    fun boardCarOrTaxi(v: VehicleState) {
+        if (v.kind != VehicleKind.CAR && v.kind != VehicleKind.TAXI) return
+        _worldTapTarget.value = null
+        _activeDrawer.value = HudDrawerTab.NONE
+        _activePanel.value = ActivePanel.NONE
+        walkTarget = null
+        pendingSubWaypoint = null
+        pendingFurnitureUse = null
+        pendingSimInteract = null
+        pendingVenueInteract = null
+        _isSeated.value = true
+        _isSleeping.value = false
+        v.isPlayerControlled = true
+        v.currentSpeed = 0f
+        v.headlightsOn = _timeMood.value == TimeMood.NIGHT || _timeMood.value == TimeMood.GOLDEN
+        taxiDistanceAccum = 0f
+        _playerX.value = v.x
+        _playerZ.value = v.z
+        _playerFacing.value = v.headingRad
+        _cameraYaw.value = v.headingRad + kotlin.math.PI.toFloat()
+        _activeVehicleSession.value = ActiveVehicleSession(
+            vehicleId = v.id,
+            kind = v.kind,
+            speedDisplay = 0,
+            headlightsOn = v.headlightsOn,
+            laneAssist = true,
+            statusText = if (v.kind == VehicleKind.TAXI) "Taksi sürüşe hazır" else "Otomobil sürüşe hazır"
+        )
+        _activeActionLabel.value = if (v.kind == VehicleKind.TAXI) "Sarı Taksi Sürüyor" else "Otomobil Sürüyor"
+        VehicleAudioPlayer.playBoardChime()
+        showToast(
+            if (v.kind == VehicleKind.TAXI) "Taksiye bindin! Gaz/fren ve direksiyonla sür ya da hedef seç."
+            else "Arabaya bindin! Gaz/fren ve direksiyonla sür.",
+            "#C99A4E"
+        )
+    }
+
+    fun toggleHeadlights() {
+        val session = _activeVehicleSession.value ?: return
+        val v = vehicles.firstOrNull { it.id == session.vehicleId } ?: return
+        val next = !session.headlightsOn
+        v.headlightsOn = next
+        _activeVehicleSession.value = session.copy(headlightsOn = next)
+        showToast(if (next) "Farlar açıldı" else "Farlar kapatıldı", "#C99A4E")
+    }
+
+    fun toggleLaneAssist() {
+        val session = _activeVehicleSession.value ?: return
+        val next = !session.laneAssist
+        _activeVehicleSession.value = session.copy(laneAssist = next)
+        showToast(if (next) "Şerit takip yardımı açık" else "Serbest direksiyon modu", "#2F6E7E")
+    }
+
+    fun honkOrWhistle() {
+        val session = _activeVehicleSession.value ?: return
+        if (session.kind == VehicleKind.FERRY) {
+            VehicleAudioPlayer.playFerryHorn()
+            showToast("Vapur düdüğü Marmara'da yankılandı!", "#2F6E7E")
+        } else {
+            VehicleAudioPlayer.playCarHorn()
+            showToast("Düt düt!", "#C99A4E")
+        }
+    }
+
+    fun autoDriveToVenue(venue: DistrictVenue) {
+        val session = _activeVehicleSession.value ?: return
+        if (session.kind == VehicleKind.FERRY) return
+        _activeVehicleSession.value = session.copy(
+            autoDriveTarget = venue,
+            statusText = "${venue.title} hedefine gidiliyor..."
+        )
+        showToast("${venue.title} önüne otomatik sürüş başladı.", "#2F6E7E")
+    }
+
+    fun boardFerry(route: FerryRoute = FerryRoute.KARAKOY) {
+        val ferry = vehicles.firstOrNull { it.kind == VehicleKind.FERRY } ?: return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+        if (profile != null && profile.money < route.fare) {
+            showToast("${route.label} vapur bileti için ${route.fare} ₺ gerekli.", "#A84A35")
+            return
+        }
+        if (profile != null) {
+            viewModelScope.launch {
+                repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - route.fare)))
+            }
+        }
+        _worldTapTarget.value = null
+        _activeDrawer.value = HudDrawerTab.NONE
+        _activePanel.value = ActivePanel.NONE
+        walkTarget = null
+        pendingSubWaypoint = null
+        pendingVenueInteract = null
+        _isSeated.value = false
+        _isSleeping.value = false
+        ferry.isPlayerControlled = true
+        ferry.x = 0.0f
+        ferry.z = 30.8f
+        ferry.headingRad = (kotlin.math.PI * 0.5).toFloat()
+        ferry.currentSpeed = 0f
+        ferry.rampOpen = 1f
+        ferryPhaseElapsed = 0f
+        ferrySeagullCooldown = 2.4f
+        _playerX.value = ferry.x
+        _playerZ.value = ferry.z
+        _playerFacing.value = 0f
+        _cameraYaw.value = 0.65f
+        _activeVehicleSession.value = ActiveVehicleSession(
+            vehicleId = ferry.id,
+            kind = VehicleKind.FERRY,
+            speedDisplay = 0,
+            ferryPhase = FerryPhase.BOARDING,
+            ferryRoute = route,
+            ferryProgress = 0f,
+            teaSimitEnjoyed = false,
+            statusText = "Biniş rampası açık · ${route.destinationPier}"
+        )
+        _activeActionLabel.value = "${route.label} Vapuru"
+        VehicleAudioPlayer.playFerryHorn()
+        showToast("${route.label} vapuruna bindin! Bilet: ${route.fare} ₺", "#2F6E7E")
+    }
+
+    fun selectFerryRoute(route: FerryRoute) {
+        val session = _activeVehicleSession.value ?: return
+        if (session.kind != VehicleKind.FERRY) return
+        if (session.ferryPhase != FerryPhase.BOARDING && session.ferryPhase != FerryPhase.DOCKED_REMOTE) return
+        ferryPhaseElapsed = 0f
+        val nextPhase = if (session.ferryPhase == FerryPhase.DOCKED_REMOTE) FerryPhase.RETURN_SAILING else FerryPhase.DEPARTING
+        _activeVehicleSession.value = session.copy(
+            ferryRoute = route,
+            ferryPhase = nextPhase,
+            statusText = if (nextPhase == FerryPhase.RETURN_SAILING) "Moda İskelesi'ne dönüş başladı" else "${route.destinationPier} için hareket ediliyor"
+        )
+        VehicleAudioPlayer.playFerryHorn()
+    }
+
+    fun startFerryVoyageNow() {
+        val session = _activeVehicleSession.value ?: return
+        if (session.kind != VehicleKind.FERRY) return
+        val nextPhase = when (session.ferryPhase) {
+            FerryPhase.BOARDING -> FerryPhase.DEPARTING
+            FerryPhase.DOCKED_REMOTE -> FerryPhase.RETURN_SAILING
+            else -> return
+        }
+        ferryPhaseElapsed = 0f
+        _activeVehicleSession.value = session.copy(
+            ferryPhase = nextPhase,
+            statusText = if (nextPhase == FerryPhase.RETURN_SAILING) "Kadıköy–Moda'ya dönüş başladı" else "İskeleden ayrılıyor..."
+        )
+        VehicleAudioPlayer.playFerryHorn()
+    }
+
+    fun enjoyFerryTeaAndSimit() {
+        val session = _activeVehicleSession.value ?: return
+        if (session.kind != VehicleKind.FERRY || session.teaSimitEnjoyed) return
+        val profile = (profileState.value as? ProfileUiState.Ready)?.profile ?: return
+        val cost = if (profile.money >= 25L) 25L else 0L
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "money" to (profile.money - cost),
+                    "inspiration" to (profile.inspiration + 24).coerceAtMost(100),
+                    "hunger" to (profile.hunger + 18).coerceAtMost(100),
+                    "energy" to (profile.energy + 14).coerceAtMost(100),
+                    "funNeed" to (profile.funNeed + 18).coerceAtMost(100)
+                )
+            )
+        }
+        _activeVehicleSession.value = session.copy(teaSimitEnjoyed = true)
+        VehicleAudioPlayer.playSeagullCry()
+        showToast("Güvertede çay & simit! +24 İlham, +18 Açlık", "#C99A4E")
+    }
+
+    fun exitVehicle() {
+        val session = _activeVehicleSession.value ?: return
+        val v = vehicles.firstOrNull { it.id == session.vehicleId }
+        driveThrottleInput = 0f
+        driveSteerInput = 0f
+        if (v != null) {
+            v.isPlayerControlled = false
+            v.braking = false
+            v.steerAngleDeg = 0f
+            if (v.kind == VehicleKind.FERRY) {
+                // Always return player safely onto Moda Pier planks
+                v.x = 0.0f
+                v.z = 30.8f
+                v.headingRad = (kotlin.math.PI * 0.5).toFloat()
+                v.currentSpeed = 0f
+                v.rampOpen = 0f
+                _playerX.value = 0.0f
+                _playerZ.value = 24.4f
+                _playerFacing.value = kotlin.math.PI.toFloat()
+                showToast("Marmara İskelesi'nde indin. Keyifli yolculuktu!", "#2F6E7E")
+            } else {
+                v.currentSpeed = 0f
+                // Charge modest taxi fare if player rode a taxi
+                if (v.kind == VehicleKind.TAXI && session.taxiMeterFare > 0L) {
+                    val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+                    if (profile != null) {
+                        val fare = session.taxiMeterFare.coerceAtMost(profile.money)
+                        viewModelScope.launch {
+                            repository.updateProfileFields(currentUserId, mapOf("money" to (profile.money - fare)))
+                        }
+                        showToast("Araç park edildi · Taksi ücreti: ${fare} ₺", "#C99A4E")
+                    }
+                } else {
+                    showToast("Araç güvenle park edildi.", "#4F6F61")
+                }
+                // Step cleanly onto sidewalk/side clear of road
+                val exitZ = if (v.z > 8.5f && v.z < 13f) 7.9f else (v.z - 1.5f).coerceIn(-34f, 20.5f)
+                _playerX.value = v.x.coerceIn(-52f, 52f)
+                _playerZ.value = exitZ
+            }
+        }
+        _isSeated.value = false
+        _activeVehicleSession.value = null
+        _activeActionLabel.value = null
+        VehicleAudioPlayer.playBoardChime()
+    }
+
+    private fun updateVehicleProximityPrompt() {
+        val px = _playerX.value
+        val pz = _playerZ.value
+        // Check Pier for ferry boarding first
+        val pierDist = hypot(DistrictVenue.PIER.x - px, (DistrictVenue.PIER.z - 0.5f) - pz)
+        if (pierDist <= 5.2f) {
+            val ferry = vehicles.firstOrNull { it.kind == VehicleKind.FERRY }
+            if (ferry != null) {
+                _vehiclePrompt.value = VehiclePrompt(
+                    vehicleId = ferry.id,
+                    kind = VehicleKind.FERRY,
+                    label = "Vapura Bin",
+                    subLabel = "Karaköy / Beşiktaş · 35 ₺"
+                )
+                return
+            }
+        }
+        // Check nearest car or taxi within walking reach
+        val nearCar = vehicles
+            .filter { it.kind == VehicleKind.CAR || it.kind == VehicleKind.TAXI }
+            .minByOrNull { hypot(it.x - px, it.z - pz) }
+        if (nearCar != null && hypot(nearCar.x - px, nearCar.z - pz) <= 4.4f) {
+            _vehiclePrompt.value = VehiclePrompt(
+                vehicleId = nearCar.id,
+                kind = nearCar.kind,
+                label = if (nearCar.kind == VehicleKind.TAXI) "Taksiye Bin" else "Arabayı Sür",
+                subLabel = "Direksiyon & otomatik park"
+            )
+            return
+        }
+        _vehiclePrompt.value = null
+    }
+
+    private fun stepPlayerVehicle(session: ActiveVehicleSession, rawDt: Float, nowMs: Long) {
+        val v = vehicles.firstOrNull { it.id == session.vehicleId } ?: run {
+            _activeVehicleSession.value = null
+            return
+        }
+        if (v.kind == VehicleKind.FERRY) {
+            stepFerrySession(v, session, rawDt)
+        } else {
+            stepCarDrivingSession(v, session, rawDt, nowMs)
+        }
+    }
+
+    private fun stepCarDrivingSession(
+        v: VehicleState,
+        session: ActiveVehicleSession,
+        rawDt: Float,
+        nowMs: Long
+    ) {
+        var throttle = driveThrottleInput
+        var steer = driveSteerInput
+        var autoTarget = session.autoDriveTarget
+        var status = session.statusText
+
+        // Auto-drive toward chosen venue roadside drop-off and auto-park
+        if (autoTarget != null) {
+            if (kotlin.math.abs(driveThrottleInput) > 0.25f || kotlin.math.abs(driveSteerInput) > 0.25f) {
+                autoTarget = null
+                status = "Manuel sürüş"
+            } else {
+                val parkX = autoTarget.x
+                val parkZ = when {
+                    autoTarget == DistrictVenue.PIER -> 10.2f
+                    autoTarget.z >= 13f -> 9.6f
+                    autoTarget.z <= -13f -> -10.8f
+                    else -> -10.8f
+                }
+                val dx = parkX - v.x
+                val dz = parkZ - v.z
+                val dist = hypot(dx, dz)
+                if (dist < 1.8f) {
+                    v.currentSpeed = 0f
+                    v.braking = true
+                    _activeVehicleSession.value = session.copy(
+                        autoDriveTarget = null,
+                        speedDisplay = 0,
+                        statusText = "${autoTarget.title} önünde park edildi"
+                    )
+                    showToast("${autoTarget.title} önüne otomatik park edildi!", "#4F6F61")
+                    exitVehicle()
+                    return
+                }
+                val desiredAngle = atan2(dx, dz)
+                val angleDiff = normalizeAngleRad(desiredAngle - v.headingRad)
+                steer = (angleDiff * 1.9f).coerceIn(-1f, 1f)
+                throttle = if (dist < 6f) 0.42f else 0.85f
+                status = "${autoTarget.title} • ${dist.toInt()} m"
+            }
+        }
+
+        // Smooth acceleration, engine drag & braking physics
+        val maxFwd = 13.5f
+        val maxRev = -4.8f
+        val accelRate = 8.2f
+        val brakeRate = 15.0f
+        var speed = v.currentSpeed
+        v.braking = false
+
+        when {
+            throttle > 0.05f -> {
+                if (speed < 0f) {
+                    speed = (speed + brakeRate * rawDt).coerceAtMost(0f)
+                    v.braking = true
+                } else {
+                    speed = (speed + accelRate * throttle * rawDt).coerceAtMost(maxFwd)
+                }
+            }
+            throttle < -0.05f -> {
+                if (speed > 0.35f) {
+                    speed = (speed - brakeRate * rawDt).coerceAtLeast(0f)
+                    v.braking = true
+                } else {
+                    speed = (speed + accelRate * throttle * 0.7f * rawDt).coerceAtLeast(maxRev)
+                    v.braking = true
+                }
+            }
+            else -> {
+                val drag = 4.6f * rawDt
+                speed = when {
+                    speed > drag -> speed - drag
+                    speed < -drag -> speed + drag
+                    else -> 0f
+                }
+            }
+        }
+
+        // Velocity-scaled steering + optional gentle lane assist
+        val speedFactor = (kotlin.math.abs(speed) / 4.2f).coerceIn(0f, 1f)
+        val turnDir = if (speed >= -0.1f) 1f else -1f
+        val turnRate = 2.05f
+        if (kotlin.math.abs(steer) > 0.05f && kotlin.math.abs(speed) > 0.15f) {
+            v.headingRad = normalizeAngleRad(v.headingRad - steer * turnRate * speedFactor * turnDir * rawDt)
+        } else if (session.laneAssist && kotlin.math.abs(speed) > 1.2f && autoTarget == null) {
+            // Softly straighten toward nearest cardinal road direction
+            val step = (kotlin.math.PI * 0.5).toFloat()
+            val nearest = kotlin.math.round(v.headingRad / step) * step
+            val diff = normalizeAngleRad(nearest - v.headingRad)
+            if (kotlin.math.abs(diff) < 0.42f) {
+                v.headingRad = normalizeAngleRad(v.headingRad + diff * rawDt * 2.2f)
+            }
+        }
+        v.steerAngleDeg = -steer * 28f
+        v.pitchDeg = when {
+            v.braking && speed > 0.4f -> -1.8f
+            throttle > 0.4f -> 1.2f
+            else -> 0f
+        }
+        v.rollDeg = steer * speedFactor * 2.4f
+
+        // Pedestrian / Street Cat proximity safety guard
+        var pedWarn = false
+        val fwdX = kotlin.math.sin(v.headingRad)
+        val fwdZ = kotlin.math.cos(v.headingRad)
+        for (npc in _liveNpcs.value) {
+            val dx = npc.posX - v.x
+            val dz = npc.posZ - v.z
+            val proj = dx * fwdX + dz * fwdZ
+            val lat = kotlin.math.abs(dx * fwdZ - dz * fwdX)
+            if (proj in 0.4f..4.0f && lat < 1.35f) {
+                pedWarn = true
+                break
+            }
+        }
+        if (!pedWarn) {
+            for (cat in _liveCats.value) {
+                val dx = cat.posX - v.x
+                val dz = cat.posZ - v.z
+                val proj = dx * fwdX + dz * fwdZ
+                val lat = kotlin.math.abs(dx * fwdZ - dz * fwdX)
+                if (proj in 0.4f..3.6f && lat < 1.1f) {
+                    pedWarn = true
+                    break
+                }
+            }
+        }
+        if (pedWarn && speed > 2.2f) {
+            speed = (speed - brakeRate * 0.85f * rawDt).coerceAtLeast(0f)
+            v.braking = true
+            if (nowMs - lastAutoHornMs > 3200L) {
+                lastAutoHornMs = nowMs
+                VehicleAudioPlayer.playCarHorn()
+            }
+        }
+
+        // Propose next position with strict house, venue & shoreline collision guard
+        val nextX = (v.x + fwdX * speed * rawDt).coerceIn(-56f, 56f)
+        val nextZ = (v.z + fwdZ * speed * rawDt).coerceIn(-34f, 19.6f)
+        val blocked = isVehicleBlockedByStructure(nextX, nextZ, v) || nextZ >= 19.5f
+        if (!blocked) {
+            val stepDist = hypot(nextX - v.x, nextZ - v.z)
+            if (v.kind == VehicleKind.TAXI) taxiDistanceAccum += stepDist
+            v.x = nextX
+            v.z = nextZ
+            v.currentSpeed = speed
+        } else {
+            v.currentSpeed = 0f
+            v.braking = true
+        }
+
+        // Keep player seated inside vehicle & smoothly follow with camera
+        _playerX.value = v.x
+        _playerZ.value = v.z
+        _playerFacing.value = v.headingRad
+        if (kotlin.math.abs(speed) > 0.35f) {
+            val desiredCamYaw = v.headingRad + kotlin.math.PI.toFloat()
+            val camDiff = normalizeAngleRad(desiredCamYaw - _cameraYaw.value)
+            _cameraYaw.value += camDiff * (rawDt * 3.0f).coerceAtMost(0.45f)
+        }
+
+        val kmh = (kotlin.math.abs(v.currentSpeed) * 5.2f).toInt()
+        val fare = if (v.kind == VehicleKind.TAXI) (15L + (taxiDistanceAccum * 1.4f).toLong()) else 0L
+        _activeVehicleSession.value = session.copy(
+            speedDisplay = kmh,
+            autoDriveTarget = autoTarget,
+            nearCollisionWarning = blocked,
+            pedestrianWarning = pedWarn,
+            statusText = when {
+                pedWarn -> "Yaya / kedi için yavaşlandı"
+                blocked -> "Bina / ev koruma sınırı"
+                else -> status
+            },
+            taxiMeterFare = fare
+        )
+    }
+
+    private fun stepFerrySession(v: VehicleState, session: ActiveVehicleSession, rawDt: Float) {
+        val route = session.ferryRoute ?: FerryRoute.KARAKOY
+        val phase = session.ferryPhase ?: FerryPhase.BOARDING
+        ferryPhaseElapsed += rawDt
+
+        // Periodic gentle seagull ambience over Marmara Sea
+        ferrySeagullCooldown -= rawDt
+        if (ferrySeagullCooldown <= 0f) {
+            ferrySeagullCooldown = 7.5f
+            if (phase == FerryPhase.SAILING || phase == FerryPhase.RETURN_SAILING) {
+                VehicleAudioPlayer.playSeagullCry()
+            }
+        }
+
+        val dockX = 0.0f
+        val dockZ = 30.8f
+        val destX = route.targetX
+        val destZ = route.targetZ
+
+        var nextPhase = phase
+        var progress = session.ferryProgress
+        var status = session.statusText
+
+        when (phase) {
+            FerryPhase.BOARDING -> {
+                v.rampOpen = (v.rampOpen + rawDt * 1.4f).coerceAtMost(1f)
+                v.currentSpeed = 0f
+                v.x = dockX
+                v.z = dockZ
+                progress = 0f
+                status = "Rampa açık · ${route.destinationPier} için hazır"
+                if (ferryPhaseElapsed >= 4.2f) {
+                    nextPhase = FerryPhase.DEPARTING
+                    ferryPhaseElapsed = 0f
+                    VehicleAudioPlayer.playFerryHorn()
+                }
+            }
+            FerryPhase.DEPARTING -> {
+                v.rampOpen = (v.rampOpen - rawDt * 1.6f).coerceAtLeast(0f)
+                v.currentSpeed = (v.currentSpeed + rawDt * 2.2f).coerceAtMost(3.2f)
+                val t = (ferryPhaseElapsed / 3.0f).coerceIn(0f, 1f)
+                v.z = dockZ + t * 4.5f
+                v.headingRad = atan2(destX - dockX, destZ - dockZ)
+                progress = t * 0.14f
+                status = "Kadıköy–Moda İskelesi'nden ayrılıyor"
+                if (t >= 1f) {
+                    nextPhase = FerryPhase.SAILING
+                    ferryPhaseElapsed = 0f
+                }
+            }
+            FerryPhase.SAILING -> {
+                val sailDur = (route.voyageDurationSec * 0.65f).coerceAtLeast(10f)
+                val t = (ferryPhaseElapsed / sailDur).coerceIn(0f, 1f)
+                val startZ = dockZ + 4.5f
+                val endZ = destZ - 4.0f
+                val arc = kotlin.math.sin(t * kotlin.math.PI.toFloat()) * if (route == FerryRoute.KARAKOY) -3.5f else 3.5f
+                val tx = dockX + (destX - dockX) * t + arc
+                val tz = startZ + (endZ - startZ) * t
+                v.headingRad = atan2(tx - v.x, tz - v.z)
+                v.x = tx
+                v.z = tz
+                v.currentSpeed = 5.4f
+                progress = 0.14f + t * 0.72f
+                status = "Marmara'da seyirde · ${route.label} yönü"
+                if (t >= 1f) {
+                    nextPhase = FerryPhase.ARRIVING
+                    ferryPhaseElapsed = 0f
+                    VehicleAudioPlayer.playFerryHorn()
+                }
+            }
+            FerryPhase.ARRIVING -> {
+                val t = (ferryPhaseElapsed / 3.2f).coerceIn(0f, 1f)
+                val ease = 1f - (1f - t) * (1f - t)
+                v.x = destX
+                v.z = (destZ - 4.0f) + ease * 4.0f
+                v.currentSpeed = (1f - t) * 4.0f
+                v.rampOpen = if (t > 0.65f) ((t - 0.65f) / 0.35f).coerceIn(0f, 1f) else 0f
+                progress = 0.86f + t * 0.14f
+                status = "${route.destinationPier} yaklaşıyor..."
+                if (t >= 1f) {
+                    nextPhase = FerryPhase.DOCKED_REMOTE
+                    ferryPhaseElapsed = 0f
+                    val profile = (profileState.value as? ProfileUiState.Ready)?.profile
+                    if (profile != null) {
+                        viewModelScope.launch {
+                            repository.updateProfileFields(
+                                currentUserId,
+                                mapOf("inspiration" to (profile.inspiration + 18).coerceAtMost(100))
+                            )
+                        }
+                    }
+                    showToast("${route.destinationPier}'ne yanaşıldı! (+18 İlham)", "#2F6E7E")
+                }
+            }
+            FerryPhase.DOCKED_REMOTE -> {
+                v.x = destX
+                v.z = destZ
+                v.currentSpeed = 0f
+                v.rampOpen = 1f
+                progress = 1f
+                status = "${route.destinationPier} · Dönüşe hazır"
+            }
+            FerryPhase.RETURN_SAILING -> {
+                v.rampOpen = (v.rampOpen - rawDt * 1.6f).coerceAtLeast(0f)
+                val sailDur = (route.voyageDurationSec * 0.6f).coerceAtLeast(10f)
+                val t = (ferryPhaseElapsed / sailDur).coerceIn(0f, 1f)
+                val arc = kotlin.math.sin(t * kotlin.math.PI.toFloat()) * if (route == FerryRoute.KARAKOY) 3.5f else -3.5f
+                val tx = destX + (dockX - destX) * t + arc
+                val tz = destZ + (dockZ - destZ) * t
+                v.headingRad = atan2(tx - v.x, tz - v.z)
+                v.x = tx
+                v.z = tz
+                v.currentSpeed = 5.4f
+                progress = 1f - t
+                status = "Kadıköy–Moda İskelesi'ne dönülüyor"
+                if (t >= 1f) {
+                    nextPhase = FerryPhase.BOARDING
+                    ferryPhaseElapsed = 0f
+                    v.x = dockX
+                    v.z = dockZ
+                    v.currentSpeed = 0f
+                    v.rampOpen = 1f
+                    VehicleAudioPlayer.playFerryHorn()
+                    showToast("Kadıköy–Moda İskelesi'ne döndün!", "#2F6E7E")
+                }
+            }
+        }
+
+        // Player stands on upper deck overlooking the sea
+        _playerX.value = v.x
+        _playerZ.value = v.z
+        _playerFacing.value = v.headingRad
+
+        val knots = (v.currentSpeed * 2.4f).toInt()
+        _activeVehicleSession.value = session.copy(
+            speedDisplay = knots,
+            ferryPhase = nextPhase,
+            ferryProgress = progress,
+            statusText = status
+        )
+    }
+
+    private fun normalizeAngleRad(angle: Float): Float {
+        var a = angle
+        val twoPi = (kotlin.math.PI * 2.0).toFloat()
+        while (a > kotlin.math.PI) a -= twoPi
+        while (a < -kotlin.math.PI) a += twoPi
+        return a
+    }
 
     private fun showToast(text: String, hex: String = "#1B2A38") {
         val toastObj = GameToast(System.currentTimeMillis(), text, hex)

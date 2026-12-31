@@ -873,7 +873,69 @@ data class VehicleState(
     val dir: Float,
     val speed: Float,
     val bodyHex: String,
-    val axisZ: Boolean = false
+    val axisZ: Boolean = false,
+    var headingRad: Float = when {
+        axisZ && dir >= 0f -> 0f
+        axisZ && dir < 0f -> kotlin.math.PI.toFloat()
+        !axisZ && dir >= 0f -> (kotlin.math.PI * 0.5).toFloat()
+        else -> -(kotlin.math.PI * 0.5).toFloat()
+    },
+    var currentSpeed: Float = 0f,
+    var isPlayerControlled: Boolean = false,
+    var headlightsOn: Boolean = false,
+    var braking: Boolean = false,
+    var steerAngleDeg: Float = 0f,
+    var bobOffset: Float = 0f,
+    var rollDeg: Float = 0f,
+    var pitchDeg: Float = 0f,
+    var rampOpen: Float = 0f,
+    var homeX: Float = x,
+    var homeZ: Float = z
+)
+
+enum class FerryPhase(val label: String) {
+    BOARDING("İskelede · Biniş"),
+    DEPARTING("İskeleden Ayrılıyor"),
+    SAILING("Marmara'da Seyirde"),
+    ARRIVING("Karşı Kıyıya Yanaşıyor"),
+    DOCKED_REMOTE("Karşı İskelede"),
+    RETURN_SAILING("Moda'ya Dönüş")
+}
+
+enum class FerryRoute(
+    val label: String,
+    val destinationPier: String,
+    val targetX: Float,
+    val targetZ: Float,
+    val fare: Long,
+    val voyageDurationSec: Float
+) {
+    KARAKOY("Karaköy", "Karaköy İskelesi", -14.0f, 56.0f, 35L, 20f),
+    BESIKTAS("Beşiktaş", "Beşiktaş İskelesi", 18.0f, 56.0f, 45L, 24f)
+}
+
+data class ActiveVehicleSession(
+    val vehicleId: Int,
+    val kind: VehicleKind,
+    val speedDisplay: Int = 0,
+    val headlightsOn: Boolean = false,
+    val laneAssist: Boolean = true,
+    val autoDriveTarget: DistrictVenue? = null,
+    val nearCollisionWarning: Boolean = false,
+    val pedestrianWarning: Boolean = false,
+    val ferryPhase: FerryPhase? = null,
+    val ferryRoute: FerryRoute? = null,
+    val ferryProgress: Float = 0f,
+    val teaSimitEnjoyed: Boolean = false,
+    val statusText: String = "",
+    val taxiMeterFare: Long = 0L
+)
+
+data class VehiclePrompt(
+    val vehicleId: Int,
+    val kind: VehicleKind,
+    val label: String,
+    val subLabel: String
 )
 
 fun reputationToStars(reputation: Int): Int = when {
@@ -891,6 +953,7 @@ sealed interface WorldTapTarget {
     data class WallEdge(val wall: HomeWallSegment) : WorldTapTarget
     data class NeighborhoodVenue(val venue: DistrictVenue) : WorldTapTarget
     data class StreetCat(val cat: StreetCatState) : WorldTapTarget
+    data class Vehicle(val vehicle: VehicleState) : WorldTapTarget
 }
 
 data class StreetCatState(
