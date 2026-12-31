@@ -150,7 +150,7 @@ class CloudMultiplayerRepository(
     private fun requireUserId(): String {
         val uid = auth.currentUser?.uid
         if (uid.isNullOrBlank()) {
-            throw IllegalStateException("Google hesabı ile giriş yapılması gerekiyor.")
+            throw IllegalStateException("Çevrimiçi bulut oturumu bulunamadı.")
         }
         return uid
     }

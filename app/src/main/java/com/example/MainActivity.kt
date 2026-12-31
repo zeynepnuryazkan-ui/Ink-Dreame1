@@ -28,13 +28,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.AuthScreen
-import com.example.auth.signOutGoogleAndClearCredentials
 import com.example.data.local.LocalInkDreamsRepository
 import com.example.data.remote.CloudMultiplayerRepository
 import com.example.ui.GameViewModel
@@ -48,13 +46,9 @@ import com.example.ui.theme.ParchmentLight
 import com.example.ui.theme.Terracotta
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,83 +62,45 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
-    val listener = FirebaseAuth.AuthStateListener { auth ->
-        trySend(auth.currentUser)
-    }
-    addAuthStateListener(listener)
-    awaitClose { removeAuthStateListener(listener) }
-}
-
 @Composable
 private fun InkDreamsAppRoot() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val hasFirebase = remember(context) {
-        val appCtx = context.applicationContext
-        FirebaseApp.getApps(appCtx).isNotEmpty() || FirebaseApp.initializeApp(appCtx) != null
-    }
-    if (!hasFirebase) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(ParchmentLight)
-                .padding(28.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "Firebase Yapılandırması Eksik",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = InkNavy
-                )
-                Text(
-                    text = "Bu APK dosyası google-services.json olmadan derlenmiş. Tam bulut girişi ve ortak dünya için GitHub Secrets bölümüne GOOGLE_SERVICES_JSON ekleyip APK'yı yeniden derleyebilirsin.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = InkMuted,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-        return
-    }
-    val auth = remember { Firebase.auth }
-    val credentialManager = remember(context) { CredentialManager.create(context) }
-
     val repository = remember(context) { LocalInkDreamsRepository(context.applicationContext) }
+
+    val activeUserId by repository.observeActiveUserId()
+        .collectAsStateWithLifecycle(initialValue = null)
+
     val cloudRepository = remember(context) {
-        val db = FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
-        CloudMultiplayerRepository(db, auth)
+        runCatching {
+            val appCtx = context.applicationContext
+            if (FirebaseApp.getApps(appCtx).isNotEmpty() && Firebase.auth.currentUser != null) {
+                val dbId = context.getString(R.string.firestore_database_id)
+                val db = FirebaseFirestore.getInstance(dbId)
+                CloudMultiplayerRepository(db, Firebase.auth)
+            } else null
+        }.getOrNull()
     }
 
-    val currentUser by remember(auth) { auth.authStateFlow() }
-        .collectAsStateWithLifecycle(initialValue = auth.currentUser)
-
-    val user = currentUser
-    if (user == null) {
-        AuthScreen(onAuthSuccess = { })
+    val uid = activeUserId
+    if (uid == null) {
+        AuthScreen(
+            repository = repository,
+            onAuthSuccess = { /* activeUserId StateFlow automatically triggers host below */ }
+        )
     } else {
-        val uid = user.uid
-        val displayName = user.displayName.orEmpty()
         key(uid) {
             AuthenticatedGameHost(
                 repository = repository,
                 cloudRepository = cloudRepository,
                 currentUserId = uid,
-                displayName = displayName,
                 onSignOut = {
-                    signOutGoogleAndClearCredentials(
-                        credentialManager = credentialManager,
-                        scope = scope,
-                        beforeSignOut = {
-                            cloudRepository.setOffline(uid)
+                    scope.launch {
+                        cloudRepository?.let { cloud ->
+                            runCatching { cloud.setOffline(uid) }
                         }
-                    )
+                        repository.signOut()
+                    }
                 }
             )
         }
@@ -154,9 +110,8 @@ private fun InkDreamsAppRoot() {
 @Composable
 private fun AuthenticatedGameHost(
     repository: LocalInkDreamsRepository,
-    cloudRepository: CloudMultiplayerRepository,
+    cloudRepository: CloudMultiplayerRepository?,
     currentUserId: String,
-    displayName: String,
     onSignOut: () -> Unit
 ) {
     val gameViewModel: GameViewModel = viewModel(
@@ -203,7 +158,7 @@ private fun AuthenticatedGameHost(
         is ProfileUiState.NeedsCharacterCreation -> {
             CharacterCreatorScreen(
                 currentUserId = currentUserId,
-                initialDisplayName = displayName,
+                initialDisplayName = "Yazar",
                 isSaving = isCreating,
                 errorText = creatorError,
                 onCreateProfile = gameViewModel::createProfile

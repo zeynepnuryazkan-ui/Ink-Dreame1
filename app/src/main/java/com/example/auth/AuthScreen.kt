@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,25 +25,45 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,16 +71,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.ClearCredentialStateRequest
@@ -67,15 +95,17 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.local.LocalInkDreamsRepository
+import com.example.data.model.LocalAccountSummary
 import com.example.ui.theme.BrassGold
 import com.example.ui.theme.EditorialSerif
 import com.example.ui.theme.InkNavyDeep
 import com.example.ui.theme.MarmaraTeal
 import com.example.ui.theme.ParchmentLight
 import com.example.ui.theme.Terracotta
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
@@ -92,7 +122,6 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "Auth"
 
-// Unwrap ContextWrapper (e.g. Compose Dialog/BottomSheet ContextThemeWrapper) to host Activity
 private tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
@@ -111,59 +140,10 @@ private fun resolveWebClientId(context: Context): String? {
         ?.takeIf { it.isNotBlank() }
 }
 
-fun attemptAutoSignIn(
-    context: Context,
-    credentialManager: CredentialManager,
-    onAuthSuccess: () -> Unit,
-    onUnauthenticated: () -> Unit,
-    scope: CoroutineScope
-) {
-    if (FirebaseApp.getApps(context.applicationContext).isEmpty()) {
-        onUnauthenticated()
-        return
-    }
-    if (Firebase.auth.currentUser != null) {
-        onAuthSuccess()
-        return
-    }
-    val activity = context.findActivity() ?: run {
-        onUnauthenticated()
-        return
-    }
-    val clientId = resolveWebClientId(context) ?: run {
-        onUnauthenticated()
-        return
-    }
-    val googleIdOption = GetGoogleIdOption.Builder()
-        .setFilterByAuthorizedAccounts(true)
-        .setServerClientId(clientId)
-        .setAutoSelectEnabled(true)
-        .build()
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(googleIdOption)
-        .build()
-    scope.launch {
-        try {
-            val cred = credentialManager.getCredential(activity, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                onAuthSuccess()
-            } else {
-                onUnauthenticated()
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            onUnauthenticated()
-        }
-    }
-}
-
 fun onGoogleSignInClicked(
     context: Context,
     credentialManager: CredentialManager,
-    onAuthSuccess: () -> Unit,
+    onAuthSuccess: (String) -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {}
@@ -173,11 +153,11 @@ fun onGoogleSignInClicked(
         return
     }
     if (FirebaseApp.getApps(context.applicationContext).isEmpty()) {
-        onAuthError("Firebase yapılandırması eksik (google-services.json yüklenmemiş).")
+        onAuthError("Firebase yapılandırması eksik. Oyun içi yazar hesabı ile devam edebilirsiniz.")
         return
     }
     val clientId = resolveWebClientId(context) ?: run {
-        onAuthError("Google giriş yapılandırması eksik (default_web_client_id bulunamadı).")
+        onAuthError("Google Web Client ID bulunamadı. Lütfen oyun içi yazar hesabıyla giriş yapın.")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -189,19 +169,20 @@ fun onGoogleSignInClicked(
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                onAuthSuccess()
+                val authRes = Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                val uid = authRes.user?.uid ?: "usr_google_${System.currentTimeMillis()}"
+                onAuthSuccess(uid)
             } else {
                 onAuthError("Beklenmeyen kimlik bilgisi türü.")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            Log.w(TAG, "Google Sign-In flow cancelled: ${e.message}", e)
             onAuthCancelled()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Google ile giriş yapılamadı.")
+            onAuthError(e.localizedMessage ?: "Google ile bağlanılamadı.")
         }
     }
 }
@@ -217,14 +198,14 @@ fun signOutGoogleAndClearCredentials(
             try {
                 beforeSignOut()
             } catch (e: Exception) {
-                Log.w(TAG, "Pre-signout cleanup warning: ${e.message}")
+                Log.w(TAG, "Pre-signout warning: ${e.message}")
             }
             try {
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
-                Log.w(TAG, "Failed to clear credential state: ${e.message}")
+                Log.w(TAG, "Clear credential state warning: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                runCatching { Firebase.auth.signOut() }
                 onSignOutComplete()
             }
         }
@@ -233,33 +214,97 @@ fun signOutGoogleAndClearCredentials(
 
 @Composable
 fun AuthScreen(
-    onAuthSuccess: () -> Unit
+    repository: LocalInkDreamsRepository,
+    onAuthSuccess: (userId: String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val focusManager = LocalFocusManager.current
 
-    var isCheckingSession by remember { mutableStateOf(true) }
+    val savedAccounts by repository.observeSavedAccounts()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+
+    var selectedTab by remember { mutableIntStateOf(0) } // 0: Giriş Yap, 1: Yeni Yazar
+
+    // Login Form State
+    var loginUsername by remember { mutableStateOf("") }
+    var loginPassword by remember { mutableStateOf("") }
+    var loginPasswordVisible by remember { mutableStateOf(false) }
+
+    // Register Form State
+    var registerUsername by remember { mutableStateOf("") }
+    var registerDisplayName by remember { mutableStateOf("") }
+    var registerPassword by remember { mutableStateOf("") }
+    var registerPasswordVisible by remember { mutableStateOf(false) }
+
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var infoMessage by remember { mutableStateOf<String?>(null) }
 
     val previewPainter = if (LocalInspectionMode.current) {
         painterResource(R.drawable.img_moda_auth_hero_1798635457269)
     } else null
 
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = {
-                isCheckingSession = false
-                onAuthSuccess()
-            },
-            onUnauthenticated = {
-                isCheckingSession = false
-            },
-            scope = scope
-        )
+    fun handleLogin() {
+        if (loginUsername.isBlank()) {
+            errorMessage = "Lütfen kullanıcı adını veya mahlasını gir."
+            return
+        }
+        errorMessage = null
+        isLoading = true
+        scope.launch {
+            val res = repository.loginInGame(loginUsername.trim(), loginPassword)
+            isLoading = false
+            res.onSuccess { uid ->
+                onAuthSuccess(uid)
+            }.onFailure { err ->
+                errorMessage = err.localizedMessage ?: "Giriş yapılamadı. Bilgilerini kontrol et."
+            }
+        }
+    }
+
+    fun handleRegister() {
+        if (registerUsername.isBlank()) {
+            errorMessage = "Lütfen bir kullanıcı adı belirle."
+            return
+        }
+        if (registerDisplayName.isBlank()) {
+            errorMessage = "Lütfen kitaplarındaki imzanı (Yazar Adını) yaz."
+            return
+        }
+        if (registerPassword.length < 4) {
+            errorMessage = "Şifre en az 4 karakter olmalıdır."
+            return
+        }
+        errorMessage = null
+        isLoading = true
+        scope.launch {
+            val res = repository.registerInGame(
+                username = registerUsername.trim(),
+                displayName = registerDisplayName.trim(),
+                password = registerPassword
+            )
+            isLoading = false
+            res.onSuccess { uid ->
+                onAuthSuccess(uid)
+            }.onFailure { err ->
+                errorMessage = err.localizedMessage ?: "Kayıt oluşturulamadı."
+            }
+        }
+    }
+
+    fun handleQuickGuest() {
+        errorMessage = null
+        isLoading = true
+        scope.launch {
+            val res = repository.quickStartGuest()
+            isLoading = false
+            res.onSuccess { uid ->
+                onAuthSuccess(uid)
+            }.onFailure { err ->
+                errorMessage = err.localizedMessage ?: "Hızlı giriş başlatılamadı."
+            }
+        }
     }
 
     Box(
@@ -267,6 +312,7 @@ fun AuthScreen(
             .fillMaxSize()
             .background(InkNavyDeep)
     ) {
+        // Hero Background Artwork
         AsyncImage(
             model = R.drawable.img_moda_auth_hero_1798635457269,
             contentDescription = "Kadıköy Moda sahilinde gün batımı",
@@ -276,16 +322,17 @@ fun AuthScreen(
             modifier = Modifier.fillMaxSize()
         )
 
+        // Dark Editorial Gradient Mask
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0.0f to InkNavyDeep.copy(alpha = 0.42f),
-                            0.35f to InkNavyDeep.copy(alpha = 0.50f),
-                            0.65f to InkNavyDeep.copy(alpha = 0.88f),
-                            1.0f to InkNavyDeep.copy(alpha = 0.97f)
+                            0.0f to InkNavyDeep.copy(alpha = 0.50f),
+                            0.28f to InkNavyDeep.copy(alpha = 0.72f),
+                            0.60f to InkNavyDeep.copy(alpha = 0.94f),
+                            1.0f to InkNavyDeep.copy(alpha = 0.98f)
                         )
                     )
                 )
@@ -298,108 +345,136 @@ fun AuthScreen(
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 22.dp)
+                .padding(horizontal = 20.dp, vertical = 18.dp)
                 .widthIn(max = 480.dp)
                 .align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Header Pill
             Surface(
                 shape = RoundedCornerShape(50),
-                color = InkNavyDeep.copy(alpha = 0.68f),
+                color = InkNavyDeep.copy(alpha = 0.82f),
                 border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.55f))
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Devices,
+                        imageVector = Icons.Rounded.AutoStories,
                         contentDescription = null,
                         tint = BrassGold,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "İSTANBUL · ANDROID & WEB ORTAK DÜNYA",
+                        text = "İSTANBUL · OYUN İÇİ YAZAR OTURUMU",
                         style = MaterialTheme.typography.labelMedium,
                         color = BrassGold,
-                        letterSpacing = 1.2.sp
+                        letterSpacing = 1.1.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
 
+            // Game Logo & Subtitle
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = "INK & DREAMS",
                     fontFamily = EditorialSerif,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 42.sp,
-                    lineHeight = 46.sp,
+                    fontSize = 38.sp,
+                    lineHeight = 42.sp,
                     letterSpacing = 1.2.sp,
                     color = ParchmentLight,
                     textAlign = TextAlign.Center
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Mürekkebin, vapur sesinin ve hikâyelerin şehri.",
                     fontFamily = EditorialSerif,
                     fontStyle = FontStyle.Italic,
-                    fontSize = 17.sp,
-                    color = ParchmentLight.copy(alpha = 0.92f),
+                    fontSize = 16.sp,
+                    color = ParchmentLight.copy(alpha = 0.90f),
                     textAlign = TextAlign.Center
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                FeaturePill(Icons.Rounded.AutoStories, "Gerçekçi\nYayıncılık")
-                FeaturePill(Icons.Rounded.Public, "Açık Dünya\nİstanbul")
-                FeaturePill(Icons.Rounded.Favorite, "Canlı\nBuluşma")
+            // Saved Accounts Quick Switcher (If any exist on device)
+            if (savedAccounts.isNotEmpty()) {
+                SavedAccountsCard(
+                    accounts = savedAccounts,
+                    isLoading = isLoading,
+                    onSelectAccount = { acc ->
+                        errorMessage = null
+                        isLoading = true
+                        scope.launch {
+                            val res = repository.loginQuickSavedAccount(acc.userId)
+                            isLoading = false
+                            res.onSuccess { uid -> onAuthSuccess(uid) }
+                                .onFailure { err -> errorMessage = err.localizedMessage }
+                        }
+                    }
+                )
             }
 
+            // Main In-Game Auth Card
             Surface(
                 shape = RoundedCornerShape(22.dp),
-                color = InkNavyDeep.copy(alpha = 0.92f),
-                border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.45f)),
+                color = InkNavyDeep.copy(alpha = 0.94f),
+                border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.50f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(22.dp),
+                    modifier = Modifier.padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    // Mode Tabs
+                    TabRow(
+                        selectedTabIndex = selectedTab,
+                        containerColor = Color.Transparent,
+                        contentColor = ParchmentLight,
+                        indicator = { tabPositions ->
+                            TabRowDefaults.SecondaryIndicator(
+                                Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
+                                color = BrassGold,
+                                height = 3.dp
+                            )
+                        },
+                        divider = {
+                            HorizontalDivider(color = BrassGold.copy(alpha = 0.25f))
+                        }
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CloudDone,
-                            contentDescription = null,
-                            tint = MarmaraTeal,
-                            modifier = Modifier.size(22.dp)
+                        Tab(
+                            selected = selectedTab == 0,
+                            onClick = { selectedTab = 0; errorMessage = null },
+                            text = {
+                                Text(
+                                    "Oturum Aç",
+                                    fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selectedTab == 0) BrassGold else ParchmentLight.copy(alpha = 0.7f)
+                                )
+                            }
                         )
-                        Text(
-                            text = "Çapraz Platform Bulut Girişi",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = ParchmentLight
+                        Tab(
+                            selected = selectedTab == 1,
+                            onClick = { selectedTab = 1; errorMessage = null },
+                            text = {
+                                Text(
+                                    "Yeni Yazar",
+                                    fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selectedTab == 1) BrassGold else ParchmentLight.copy(alpha = 0.7f)
+                                )
+                            }
                         )
                     }
 
-                    Text(
-                        text = "Google hesabınla giriş yaparak Android APK ve Apple/Web oyuncularıyla aynı İstanbul'da buluşabilir, sohbet edebilir ve kitaplarını ortak vitrinde paylaşabilirsin.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ParchmentLight.copy(alpha = 0.84f),
-                        textAlign = TextAlign.Center,
-                        lineHeight = 19.sp
-                    )
-
+                    // Error & Info Banners
                     if (errorMessage != null) {
                         Surface(
-                            color = Terracotta.copy(alpha = 0.94f),
+                            color = Terracotta.copy(alpha = 0.95f),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -407,108 +482,458 @@ fun AuthScreen(
                                 text = errorMessage ?: "",
                                 color = ParchmentLight,
                                 style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                    if (infoMessage != null) {
+                        Surface(
+                            color = MarmaraTeal.copy(alpha = 0.85f),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = infoMessage ?: "",
+                                color = ParchmentLight,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                 textAlign = TextAlign.Center
                             )
                         }
                     }
 
-                    Button(
-                        onClick = {
-                            errorMessage = null
-                            isLoading = true
-                            onGoogleSignInClicked(
-                                context = context,
-                                credentialManager = credentialManager,
-                                onAuthSuccess = {
-                                    isLoading = false
-                                    onAuthSuccess()
+                    // Tab 0: In-Game Login Form
+                    if (selectedTab == 0) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            OutlinedTextField(
+                                value = loginUsername,
+                                onValueChange = { loginUsername = it },
+                                label = { Text("Kullanıcı Adı veya Mahlas") },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Person, contentDescription = null, tint = BrassGold)
                                 },
-                                onAuthError = { msg ->
-                                    isLoading = false
-                                    errorMessage = msg
-                                },
-                                scope = scope,
-                                onAuthCancelled = {
-                                    isLoading = false
-                                }
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Text,
+                                    imeAction = ImeAction.Next
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                                ),
+                                colors = authTextFieldColors(),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("in_game_username_input")
                             )
+
+                            OutlinedTextField(
+                                value = loginPassword,
+                                onValueChange = { loginPassword = it },
+                                label = { Text("Şifre") },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = BrassGold)
+                                },
+                                trailingIcon = {
+                                    IconButton(onClick = { loginPasswordVisible = !loginPasswordVisible }) {
+                                        Icon(
+                                            imageVector = if (loginPasswordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = if (loginPasswordVisible) "Gizle" else "Göster",
+                                            tint = ParchmentLight.copy(alpha = 0.7f)
+                                        )
+                                    }
+                                },
+                                singleLine = true,
+                                visualTransformation = if (loginPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        focusManager.clearFocus()
+                                        handleLogin()
+                                    }
+                                ),
+                                colors = authTextFieldColors(),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("in_game_password_input")
+                            )
+
+                            Button(
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    handleLogin()
+                                },
+                                enabled = !isLoading,
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = ParchmentLight,
+                                    contentColor = InkNavyDeep
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .testTag("in_game_login_button")
+                            ) {
+                                if (isLoading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        color = InkNavyDeep,
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text("Giriş yapılıyor...", fontWeight = FontWeight.Bold)
+                                } else {
+                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("İstanbul'a Giriş Yap", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    // Tab 1: In-Game Register Form
+                    if (selectedTab == 1) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            OutlinedTextField(
+                                value = registerUsername,
+                                onValueChange = { registerUsername = it },
+                                label = { Text("Kullanıcı Adı (Giriş için)") },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Person, contentDescription = null, tint = BrassGold)
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Text,
+                                    imeAction = ImeAction.Next
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                                ),
+                                colors = authTextFieldColors(),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("in_game_register_username_input")
+                            )
+
+                            OutlinedTextField(
+                                value = registerDisplayName,
+                                onValueChange = { registerDisplayName = it },
+                                label = { Text("Yazar / İmza Adı (Örn: Orhan Kemal)") },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Edit, contentDescription = null, tint = BrassGold)
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Text,
+                                    imeAction = ImeAction.Next
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                                ),
+                                colors = authTextFieldColors(),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("in_game_display_name_input")
+                            )
+
+                            OutlinedTextField(
+                                value = registerPassword,
+                                onValueChange = { registerPassword = it },
+                                label = { Text("Şifre (En az 4 karakter)") },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = BrassGold)
+                                },
+                                trailingIcon = {
+                                    IconButton(onClick = { registerPasswordVisible = !registerPasswordVisible }) {
+                                        Icon(
+                                            imageVector = if (registerPasswordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = if (registerPasswordVisible) "Gizle" else "Göster",
+                                            tint = ParchmentLight.copy(alpha = 0.7f)
+                                        )
+                                    }
+                                },
+                                singleLine = true,
+                                visualTransformation = if (registerPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        focusManager.clearFocus()
+                                        handleRegister()
+                                    }
+                                ),
+                                colors = authTextFieldColors(),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("in_game_register_password_input")
+                            )
+
+                            Button(
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    handleRegister()
+                                },
+                                enabled = !isLoading,
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = BrassGold,
+                                    contentColor = InkNavyDeep
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .testTag("in_game_register_button")
+                            ) {
+                                if (isLoading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        color = InkNavyDeep,
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text("Yazar kaydı yapılıyor...", fontWeight = FontWeight.Bold)
+                                } else {
+                                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Karakteri Oluştur & Başla", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    // Fast-Track Guest Button
+                    OutlinedButton(
+                        onClick = {
+                            focusManager.clearFocus()
+                            handleQuickGuest()
                         },
                         enabled = !isLoading,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ParchmentLight,
-                            contentColor = InkNavyDeep
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.65f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = InkNavyDeep.copy(alpha = 0.50f),
+                            contentColor = BrassGold
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(54.dp)
-                            .testTag("google_sign_in_button")
+                            .height(48.dp)
+                            .testTag("quick_guest_login_button")
                     ) {
-                        if (isLoading || isCheckingSession) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = InkNavyDeep,
-                                strokeWidth = 2.5.dp
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = if (isCheckingSession) "Oturum kontrol ediliyor..." else "Google ile bağlanılıyor...",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                        } else {
-                            Text(
-                                text = "G",
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 20.sp,
-                                color = Terracotta
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = "Google ile Giriş Yap",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                        Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "⚡ Hızlı Giriş (Kayıt Olmadan Misafir Yazar)",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.5.sp
+                        )
+                    }
+
+                    // Multiplayer & Local Connection Notice
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(InkNavyDeep.copy(alpha = 0.60f))
+                            .border(1.dp, MarmaraTeal.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Public,
+                            contentDescription = null,
+                            tint = MarmaraTeal,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "Google hesabı zorunlu değildir. Karakterin cihazında ve çevrimiçi ortak İstanbul dünyasında anında yaşar.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ParchmentLight.copy(alpha = 0.85f),
+                            lineHeight = 14.sp
+                        )
                     }
                 }
             }
 
-            Text(
-                text = "Yazar profilin, taslakların ve kitap vitrinin bulutta güvenle eşitlenir.",
-                style = MaterialTheme.typography.labelMedium,
-                color = ParchmentLight.copy(alpha = 0.72f),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 10.dp)
+            // Optional / Secondary Google Cloud Backup (Non-blocking)
+            OptionalGoogleBackupRow(
+                isLoading = isLoading,
+                onGoogleSignIn = {
+                    val credentialManager = CredentialManager.create(context)
+                    isLoading = true
+                    errorMessage = null
+                    onGoogleSignInClicked(
+                        context = context,
+                        credentialManager = credentialManager,
+                        onAuthSuccess = { uid ->
+                            isLoading = false
+                            onAuthSuccess(uid)
+                        },
+                        onAuthError = { msg ->
+                            isLoading = false
+                            errorMessage = msg
+                        },
+                        scope = scope,
+                        onAuthCancelled = {
+                            isLoading = false
+                        }
+                    )
+                }
             )
         }
     }
 }
 
 @Composable
-private fun FeaturePill(icon: ImageVector, label: String) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(InkNavyDeep.copy(alpha = 0.56f))
-            .border(1.dp, BrassGold.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+private fun SavedAccountsCard(
+    accounts: List<LocalAccountSummary>,
+    isLoading: Boolean,
+    onSelectAccount: (LocalAccountSummary) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = InkNavyDeep.copy(alpha = 0.88f),
+        border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = BrassGold,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(modifier = Modifier.height(5.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = ParchmentLight,
-            textAlign = TextAlign.Center,
-            lineHeight = 13.sp
-        )
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.History,
+                    contentDescription = null,
+                    tint = BrassGold,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "Bu Cihazdaki Kayıtlı Yazarlar",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = BrassGold
+                )
+            }
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(accounts) { acc ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ParchmentLight.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, BrassGold.copy(alpha = 0.35f)),
+                        modifier = Modifier.clickable(enabled = !isLoading) { onSelectAccount(acc) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(BrassGold),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = (acc.penName.ifBlank { acc.displayName }).take(1).uppercase(),
+                                    fontWeight = FontWeight.Bold,
+                                    color = InkNavyDeep,
+                                    fontSize = 15.sp
+                                )
+                            }
+
+                            Column {
+                                Text(
+                                    text = acc.penName.ifBlank { acc.displayName },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ParchmentLight,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (acc.isQuickGuest) "Misafir" else "@${acc.username}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ParchmentLight.copy(alpha = 0.7f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
+
+@Composable
+private fun OptionalGoogleBackupRow(
+    isLoading: Boolean,
+    onGoogleSignIn: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = Color.Transparent,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "İsteğe bağlı:",
+                style = MaterialTheme.typography.labelSmall,
+                color = ParchmentLight.copy(alpha = 0.65f)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = "Google ile Eşle / Giriş",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = BrassGold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = !isLoading) { onGoogleSignIn() }
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun authTextFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = ParchmentLight,
+    unfocusedTextColor = ParchmentLight,
+    focusedBorderColor = BrassGold,
+    unfocusedBorderColor = BrassGold.copy(alpha = 0.40f),
+    focusedLabelColor = BrassGold,
+    unfocusedLabelColor = ParchmentLight.copy(alpha = 0.70f),
+    cursorColor = BrassGold,
+    focusedContainerColor = InkNavyDeep.copy(alpha = 0.70f),
+    unfocusedContainerColor = InkNavyDeep.copy(alpha = 0.50f)
+)
